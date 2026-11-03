@@ -46,3 +46,20 @@ Không thêm API key, file .p12 hay Apple provisioning profile vào mã nguồn.
 - Thiết lập workflow ký IPA với Apple Developer Program.
 - Nâng cấp RUBIK sử dụng AI Gateway, phân loại ngôn ngữ tự nhiên và OCR.
 - Kiểm thử các trường hợp thu/chi/đổi ví và các màn hình.
+
+
+## Build IPA có chữ ký Apple (Ad Hoc)
+
+Repository có workflow thủ công Build Signed IPA (Ad Hoc). Trước khi chạy, cần tài khoản Apple Developer và các repository secrets sau trong Settings → Secrets and variables → Actions:
+
+- IOS_CERTIFICATE_BASE64: file chứng chỉ Apple Distribution (.p12) mã hóa Base64.
+- IOS_CERTIFICATE_PASSWORD: mật khẩu chứng chỉ .p12.
+- IOS_PROFILE_BASE64: file provisioning Ad Hoc (.mobileprovision) mã hóa Base64.
+- IOS_TEAM_ID: Apple Developer Team ID.
+- IOS_PROFILE_NAME: tên provisioning profile tương ứng bundle ID vn.viepn.wallai.
+
+Vào Actions → Build Signed IPA (Ad Hoc) → Run workflow, tải artifact ViePnWallAI-signed-IPA khi chạy thành công.
+
+Thiết bị iPhone nhận IPA Ad Hoc phải có UDID trong provisioning profile. Có thể dùng TestFlight cho phân phối beta nếu muốn không quản lý từng UDID.
+
+Tuyệt đối không commit file ký Apple hoặc khóa bí mật vào repository công khai.
