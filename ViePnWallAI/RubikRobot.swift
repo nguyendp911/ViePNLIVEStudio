@@ -1,140 +1,274 @@
+import Foundation
 import SwiftUI
 import SceneKit
 import AVFoundation
 
 enum RubikSpeech {
     static let synthesizer = AVSpeechSynthesizer()
+
     static func say(_ text: String) {
         synthesizer.stopSpeaking(at: .immediate)
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: "vi-VN")
-        utterance.rate = 0.48
-        synthesizer.speak(utterance)
+        let speech = AVSpeechUtterance(string: text)
+        speech.voice = AVSpeechSynthesisVoice(language: "vi-VN")
+        speech.rate = 0.47
+        synthesizer.speak(speech)
     }
 }
 
+// RUBIK được lấy trực tiếp từ mô hình RubikOriginal.glb do người dùng cung cấp.
+// Trình đọc GLB gốc giúp giữ lại đầy đủ lưới 3D, vật liệu và phân cấp nút.
 struct RubikRobot: View {
     let level: RubikLevel
-    var height: CGFloat = 175
-    @State private var scene: SCNScene
-
-    init(level: RubikLevel, height: CGFloat = 175) {
-        self.level = level
-        self.height = height
-        _scene = State(initialValue: RubikScene.make(level: level))
-    }
+    var height: CGFloat = 185
+    @State private var scene: SCNScene = RubikSceneLoader.scene()
 
     var body: some View {
-        SceneView(scene: scene, options: [])
-            .frame(height: height)
-            .allowsHitTesting(false)
-            .accessibilityLabel("RUBIK đang thể hiện mức \(level.title)")
-            .onChange(of: level) { _, current in
-                scene = RubikScene.make(level: current)
-            }
+        ZStack(alignment: .bottomTrailing) {
+            SceneView(scene: scene, pointOfView: nil, options: [])
+                .background(Color.clear)
+                .allowsHitTesting(false)
+            Image(systemName: level == .easy ? "face.smiling.inverse" :
+                   level == .medium ? "brain.head.profile" : "exclamationmark.heart.fill")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(level == .hard ? Palette.blush :
+                                 level == .medium ? Palette.gold : Palette.mint)
+                .padding(8)
+                .background(Palette.background.opacity(0.86), in: Circle())
+                .padding(.bottom, 7)
+                .padding(.trailing, 4)
+        }
+        .frame(height: height)
+        .accessibilityLabel("RUBIK 3D: trạng thái \(level.title)")
     }
 }
 
-private enum RubikScene {
-    static func make(level: RubikLevel) -> SCNScene {
+private enum RubikSceneLoader {
+    static let cachedScene: SCNScene = loadScene()
+
+    static func scene() -> SCNScene { cachedScene }
+
+    static func loadScene() -> SCNScene {
         let scene = SCNScene()
         scene.background.contents = UIColor.clear
-        let robot = SCNNode()
-        scene.rootNode.addChildNode(robot)
+        let container = SCNNode()
 
-        let blue = UIColor(red: 0.23, green: 0.59, blue: 0.91, alpha: 1)
-        let dark = UIColor(red: 0.06, green: 0.12, blue: 0.23, alpha: 1)
-        let bright: UIColor = {
-            switch level {
-            case .easy: return UIColor(red: 0.25, green: 0.94, blue: 0.73, alpha: 1)
-            case .medium: return UIColor.orange
-            case .hard: return UIColor(red: 1.0, green: 0.35, blue: 0.49, alpha: 1)
-            }
-        }()
-
-        func box(_ width: CGFloat, _ height: CGFloat, _ depth: CGFloat,
-                 radius: CGFloat, color: UIColor, x: Float, y: Float, z: Float) {
-            let geometry = SCNBox(width: width, height: height, length: depth,
-                                  chamferRadius: radius)
-            geometry.firstMaterial?.diffuse.contents = color
-            geometry.firstMaterial?.metalness.contents = 0.35
-            geometry.firstMaterial?.roughness.contents = 0.25
-            let node = SCNNode(geometry: geometry)
-            node.position = SCNVector3(x, y, z)
-            robot.addChildNode(node)
+        if let url = Bundle.main.url(forResource: "RubikOriginal", withExtension: "glb"),
+           let data = try? Data(contentsOf: url),
+           let root = try? GLBImporter.importNode(from: data) {
+            container.addChildNode(root)
+        } else {
+            // Fallback chỉ dùng nếu asset chưa được đưa vào bundle.
+            let label = SCNText(string: "RUBIK", extrusionDepth: 0.035)
+            label.font = UIFont.systemFont(ofSize: 0.42, weight: .black)
+            label.firstMaterial?.diffuse.contents = UIColor.systemMint
+            let node = SCNNode(geometry: label)
+            let bounds = node.boundingBox
+            node.position = SCNVector3(-(bounds.max.x - bounds.min.x) / 2, 0, 0)
+            container.addChildNode(node)
         }
+        scene.rootNode.addChildNode(container)
 
-        func sphere(_ radius: CGFloat, color: UIColor, x: Float, y: Float, z: Float) {
-            let geometry = SCNSphere(radius: radius)
-            geometry.firstMaterial?.diffuse.contents = color
-            geometry.firstMaterial?.emission.contents = color.withAlphaComponent(0.38)
-            let node = SCNNode(geometry: geometry)
-            node.position = SCNVector3(x, y, z)
-            robot.addChildNode(node)
-        }
-
-        // Đầu robot có độ nổi và viền bo; khuôn mặt ở phía hướng camera.
-        box(1.95, 1.48, 1.12, radius: 0.27, color: blue, x: 0, y: 0.75, z: 0)
-        box(1.63, 1.12, 0.09, radius: 0.19, color: dark, x: 0, y: 0.78, z: 0.58)
-        sphere(0.135, color: bright, x: -0.42, y: 0.98, z: 0.66)
-        sphere(0.135, color: bright, x: 0.42, y: 0.98, z: 0.66)
-
-        // Miệng đổi theo ba trạng thái Dễ, Vừa, Khó.
-        for index in -7...7 {
-            let x = Float(index) * 0.052
-            let y: Float
-            switch level {
-            case .easy: y = 0.49 + 0.19 * (x * x / 0.14)
-            case .medium: y = 0.57
-            case .hard: y = 0.67 - 0.17 * (x * x / 0.14)
-            }
-            sphere(0.031, color: bright, x: x, y: y, z: 0.66)
-        }
-
-        // Ăng-ten, thân và bốn viên gạch màu kiểu Rubik.
-        box(0.10, 0.30, 0.10, radius: 0.04, color: blue, x: 0, y: 1.62, z: 0)
-        sphere(0.12, color: bright, x: 0, y: 1.80, z: 0)
-        box(1.05, 0.94, 0.85, radius: 0.20, color: blue, x: 0, y: -0.58, z: 0)
-        box(0.60, 0.56, 0.07, radius: 0.07, color: dark, x: 0, y: -0.54, z: 0.46)
-        let tiles: [(Float, Float, UIColor)] = [
-            (-0.15, -0.40, .systemYellow), (0.15, -0.40, .systemGreen),
-            (-0.15, -0.69, .systemPink), (0.15, -0.69, .systemCyan)
-        ]
-        for (x, y, color) in tiles {
-            box(0.23, 0.23, 0.055, radius: 0.025, color: color, x: x, y: y, z: 0.52)
-        }
-        box(0.25, 0.70, 0.28, radius: 0.10, color: blue, x: -0.73, y: -0.55, z: 0)
-        box(0.25, 0.70, 0.28, radius: 0.10, color: blue, x: 0.73, y: -0.55, z: 0)
-        box(0.30, 0.45, 0.34, radius: 0.10, color: blue, x: -0.29, y: -1.30, z: 0)
-        box(0.30, 0.45, 0.34, radius: 0.10, color: blue, x: 0.29, y: -1.30, z: 0)
-
-        let animation = SCNAction.sequence([
-            .moveBy(x: 0, y: 0.09, z: 0, duration: 1.35),
-            .moveBy(x: 0, y: -0.09, z: 0, duration: 1.35)
+        let hover = SCNAction.sequence([
+            .moveBy(x: 0, y: 0.045, z: 0, duration: 1.4),
+            .moveBy(x: 0, y: -0.045, z: 0, duration: 1.4)
         ])
-        robot.runAction(.repeatForever(animation))
+        container.runAction(.repeatForever(hover))
 
-        let ambient = SCNLight()
-        ambient.type = .ambient
-        ambient.intensity = 750
-        let ambientNode = SCNNode()
-        ambientNode.light = ambient
-        scene.rootNode.addChildNode(ambientNode)
+        let light = SCNNode()
+        light.light = SCNLight()
+        light.light?.type = .omni
+        light.light?.intensity = 1300
+        light.position = SCNVector3(-2, 3, 4)
+        scene.rootNode.addChildNode(light)
 
-        let light = SCNLight()
-        light.type = .omni
-        light.intensity = 1000
-        let lightNode = SCNNode()
-        lightNode.light = light
-        lightNode.position = SCNVector3(-3, 4, 5)
-        scene.rootNode.addChildNode(lightNode)
+        let fill = SCNNode()
+        fill.light = SCNLight()
+        fill.light?.type = .ambient
+        fill.light?.intensity = 680
+        scene.rootNode.addChildNode(fill)
 
         let camera = SCNNode()
         camera.camera = SCNCamera()
         camera.camera?.fieldOfView = 43
-        camera.position = SCNVector3(0, 0.05, 6.1)
+        camera.position = SCNVector3(0, 0.06, 3.25)
+        camera.look(at: SCNVector3(0, 0.04, 0))
         scene.rootNode.addChildNode(camera)
         return scene
+    }
+}
+
+private enum GLBImportError: Error {
+    case invalidHeader, missingJSON, missingBuffer, unsupportedAccessor, invalidRange
+}
+
+private enum GLBImporter {
+    static func importNode(from data: Data) throws -> SCNNode {
+        guard data.count > 20, u32(data, 0) == 0x46546C67, u32(data, 4) == 2 else {
+            throw GLBImportError.invalidHeader
+        }
+        var cursor = 12
+        var jsonData: Data?
+        var binaryData: Data?
+
+        while cursor + 8 <= data.count {
+            let byteCount = Int(u32(data, cursor))
+            let chunkType = u32(data, cursor + 4)
+            cursor += 8
+            guard byteCount >= 0, cursor + byteCount <= data.count else {
+                throw GLBImportError.invalidRange
+            }
+            let payload = data.subdata(in: cursor..<(cursor + byteCount))
+            if chunkType == 0x4E4F534A { jsonData = payload }
+            if chunkType == 0x004E4942 { binaryData = payload }
+            cursor += byteCount
+        }
+        guard let jsonData,
+              let binaryData,
+              let gltf = try JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
+            throw GLBImportError.missingJSON
+        }
+        let bufferViews = gltf["bufferViews"] as? [[String: Any]] ?? []
+        let accessors = gltf["accessors"] as? [[String: Any]] ?? []
+        let materials = gltf["materials"] as? [[String: Any]] ?? []
+        let meshes = gltf["meshes"] as? [[String: Any]] ?? []
+        let nodes = gltf["nodes"] as? [[String: Any]] ?? []
+        let scenes = gltf["scenes"] as? [[String: Any]] ?? []
+        let selectedScene = gltf["scene"] as? Int ?? 0
+
+        func extract(_ accessorIndex: Int) throws -> (Data, Int, Int, Int, Int) {
+            guard accessors.indices.contains(accessorIndex) else {
+                throw GLBImportError.unsupportedAccessor
+            }
+            let accessor = accessors[accessorIndex]
+            guard let viewIndex = accessor["bufferView"] as? Int,
+                  bufferViews.indices.contains(viewIndex) else {
+                throw GLBImportError.unsupportedAccessor
+            }
+            let view = bufferViews[viewIndex]
+            let offset = (view["byteOffset"] as? Int ?? 0) + (accessor["byteOffset"] as? Int ?? 0)
+            let count = accessor["count"] as? Int ?? 0
+            let componentType = accessor["componentType"] as? Int ?? 0
+            let components = (accessor["type"] as? String) == "VEC3" ? 3 : 1
+            let bytesPerComponent = componentType == 5126 || componentType == 5125 ? 4 :
+                                    componentType == 5123 ? 2 : 1
+            let stride = view["byteStride"] as? Int ?? components * bytesPerComponent
+            let total = count > 0 ? ((count - 1) * stride + components * bytesPerComponent) : 0
+            guard count >= 0, offset >= 0, offset + total <= binaryData.count else {
+                throw GLBImportError.invalidRange
+            }
+            return (binaryData.subdata(in: offset..<(offset + total)),
+                    count, componentType, components, stride)
+        }
+
+        func createMaterial(_ materialIndex: Int?) -> SCNMaterial {
+            let result = SCNMaterial()
+            guard let materialIndex, materials.indices.contains(materialIndex) else {
+                result.diffuse.contents = UIColor.systemTeal
+                return result
+            }
+            let material = materials[materialIndex]
+            let pbr = material["pbrMetallicRoughness"] as? [String: Any] ?? [:]
+            let rgba = pbr["baseColorFactor"] as? [Double] ?? [1, 1, 1, 1]
+            if rgba.count == 4 {
+                result.diffuse.contents = UIColor(red: rgba[0], green: rgba[1],
+                                                  blue: rgba[2], alpha: rgba[3])
+                result.transparency = CGFloat(rgba[3])
+            }
+            result.lightingModel = .physicallyBased
+            result.metalness.contents = pbr["metallicFactor"] as? Double ?? 0
+            result.roughness.contents = pbr["roughnessFactor"] as? Double ?? 0.5
+            result.isDoubleSided = material["doubleSided"] as? Bool ?? false
+            if let emission = material["emissiveFactor"] as? [Double], emission.count == 3 {
+                result.emission.contents = UIColor(red: emission[0],
+                                                   green: emission[1],
+                                                   blue: emission[2], alpha: 1)
+            }
+            return result
+        }
+
+        func createGeometry(_ meshIndex: Int) throws -> SCNNode {
+            let parent = SCNNode()
+            guard meshes.indices.contains(meshIndex) else { return parent }
+            let primitiveList = meshes[meshIndex]["primitives"] as? [[String: Any]] ?? []
+            for primitive in primitiveList {
+                guard let attributes = primitive["attributes"] as? [String: Int],
+                      let positionAccessor = attributes["POSITION"],
+                      let indexAccessor = primitive["indices"] as? Int else { continue }
+                let (positions, count, component, components, stride) = try extract(positionAccessor)
+                guard component == 5126, components == 3 else {
+                    throw GLBImportError.unsupportedAccessor
+                }
+                var sources = [
+                    SCNGeometrySource(data: positions, semantic: .vertex,
+                                      vectorCount: count, usesFloatComponents: true,
+                                      componentsPerVector: 3, bytesPerComponent: 4,
+                                      dataOffset: 0, dataStride: stride)
+                ]
+                if let normalAccessor = attributes["NORMAL"] {
+                    let (normals, nCount, nComponent, nComponents, nStride) = try extract(normalAccessor)
+                    if nComponent == 5126 && nComponents == 3 {
+                        sources.append(SCNGeometrySource(data: normals, semantic: .normal,
+                                                         vectorCount: nCount, usesFloatComponents: true,
+                                                         componentsPerVector: 3, bytesPerComponent: 4,
+                                                         dataOffset: 0, dataStride: nStride))
+                    }
+                }
+                let (indices, indexCount, indexType, _, _) = try extract(indexAccessor)
+                let bytesPerIndex = indexType == 5125 ? 4 : indexType == 5123 ? 2 : 1
+                let mode = primitive["mode"] as? Int ?? 4
+                guard mode == 4 else { continue } // TRIANGLES
+                let element = SCNGeometryElement(data: indices, primitiveType: .triangles,
+                                                  primitiveCount: indexCount / 3,
+                                                  bytesPerIndex: bytesPerIndex)
+                let geometry = SCNGeometry(sources: sources, elements: [element])
+                geometry.materials = [createMaterial(primitive["material"] as? Int)]
+                parent.addChildNode(SCNNode(geometry: geometry))
+            }
+            return parent
+        }
+
+        func createNode(_ index: Int, _ depth: Int = 0) throws -> SCNNode {
+            guard nodes.indices.contains(index), depth < 100 else {
+                throw GLBImportError.invalidRange
+            }
+            let object = nodes[index]
+            let node: SCNNode
+            if let meshIndex = object["mesh"] as? Int {
+                node = try createGeometry(meshIndex)
+            } else {
+                node = SCNNode()
+            }
+            node.name = object["name"] as? String
+            if let t = object["translation"] as? [Double], t.count == 3 {
+                node.position = SCNVector3(Float(t[0]), Float(t[1]), Float(t[2]))
+            }
+            if let s = object["scale"] as? [Double], s.count == 3 {
+                node.scale = SCNVector3(Float(s[0]), Float(s[1]), Float(s[2]))
+            }
+            if let r = object["rotation"] as? [Double], r.count == 4 {
+                node.orientation = SCNQuaternion(Float(r[0]), Float(r[1]),
+                                                 Float(r[2]), Float(r[3]))
+            }
+            for childIndex in object["children"] as? [Int] ?? [] {
+                node.addChildNode(try createNode(childIndex, depth + 1))
+            }
+            return node
+        }
+
+        let root = SCNNode()
+        let sceneDef = scenes.indices.contains(selectedScene) ? scenes[selectedScene] : [:]
+        for index in sceneDef["nodes"] as? [Int] ?? [] {
+            root.addChildNode(try createNode(index))
+        }
+        return root
+    }
+
+    static func u32(_ data: Data, _ offset: Int) -> UInt32 {
+        guard offset >= 0 && offset + 4 <= data.count else { return 0 }
+        return UInt32(data[offset]) |
+              (UInt32(data[offset+1]) << 8) |
+              (UInt32(data[offset+2]) << 16) |
+              (UInt32(data[offset+3]) << 24)
     }
 }
 
@@ -142,25 +276,37 @@ struct RubikCard: View {
     let verdict: RubikVerdict
 
     var body: some View {
-        HStack(spacing: 10) {
-            RubikRobot(level: verdict.level, height: 144)
-                .frame(width: 110)
-            VStack(alignment: .leading, spacing: 8) {
-                Text("RUBIK · \(verdict.level.title)")
+        WallSurface(padding: 0) {
+            HStack(spacing: 3) {
+                RubikRobot(level: verdict.level, height: 150)
+                    .frame(width: 123)
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "sparkles")
+                        Text("RUBIK · \(verdict.level.title)")
+                    }
                     .font(.caption.bold())
-                    .foregroundStyle(Palette.mint)
-                Text(verdict.message).font(.subheadline)
-                Text(verdict.reason)
-                    .font(.caption2)
-                    .foregroundStyle(Palette.muted)
-                Button {
-                    RubikSpeech.say(verdict.message)
-                } label: {
-                    Label("Nghe RUBIK", systemImage: "speaker.wave.2")
-                        .font(.caption)
+                    .foregroundStyle(verdict.level == .hard ? Palette.blush :
+                                      verdict.level == .medium ? Palette.gold : Palette.mint)
+                    Text(verdict.message)
+                        .font(.subheadline)
+                        .foregroundStyle(.white)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(verdict.reason)
+                        .font(.caption2)
+                        .foregroundStyle(Palette.muted)
+                    Button {
+                        RubikSpeech.say(verdict.message)
+                    } label: {
+                        Label("Nghe nhận xét", systemImage: "speaker.wave.2")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Palette.mint)
+                    }
                 }
+                .padding(.vertical, 17)
+                .padding(.trailing, 13)
+                Spacer(minLength: 0)
             }
         }
-        .wallCard()
     }
 }

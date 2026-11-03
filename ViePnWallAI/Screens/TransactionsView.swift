@@ -5,27 +5,32 @@ struct EntryRow: View {
     let record: LedgerRecord
 
     var body: some View {
-        HStack(spacing: 11) {
-            Image(systemName: record.kind == .transfer ? "arrow.left.arrow.right" : CategoryList.icon(record.category))
+        HStack(spacing: 12) {
+            Image(systemName: record.kind == .transfer ?
+                  "arrow.left.arrow.right" : CategoryList.icon(record.category))
+                .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(record.kind.tint)
-                .frame(width: 40, height: 40)
-                .background(record.kind.tint.opacity(0.14),
-                            in: RoundedRectangle(cornerRadius: 12))
-            VStack(alignment: .leading, spacing: 4) {
-                Text(record.memo.isEmpty ? CategoryList.title(record.category) : record.memo)
-                    .font(.subheadline.weight(.medium))
+                .frame(width: 43, height: 43)
+                .background(record.kind.tint.opacity(0.13),
+                            in: RoundedRectangle(cornerRadius: 14))
+            VStack(alignment: .leading, spacing: 5) {
+                Text(record.memo.isEmpty ? (record.kind == .transfer ?
+                     "Chuyển giữa các ví" : CategoryList.title(record.category)) : record.memo)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
                     .lineLimit(1)
-                Text("\(CategoryList.title(record.category)) · \(record.date, format: .dateTime.day().month().year())")
-                    .font(.caption)
+                Text("\(record.kind.label) · \(record.date, format: .dateTime.day().month().year())")
+                    .font(.caption2)
                     .foregroundStyle(Palette.muted)
             }
-            Spacer(minLength: 4)
+            Spacer(minLength: 3)
             Text("\(record.kind == .expense ? "−" : record.kind == .income ? "+" : "⇄")\(Money.format(record.amount))")
-                .font(.subheadline.bold())
+                .font(.system(size: 13, weight: .bold, design: .rounded))
                 .foregroundStyle(record.kind.tint)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.65)
         }
+        .padding(.vertical, 4)
     }
 }
 
@@ -34,47 +39,109 @@ struct HistoryView: View {
     @Query(sort: \LedgerRecord.date, order: .reverse) private var records: [LedgerRecord]
     @State private var selected = "all"
     @State private var search = ""
+    @State private var deleteTarget: LedgerRecord?
 
     private var filtered: [LedgerRecord] {
         records.filter { item in
             (selected == "all" || item.kindRaw == selected) &&
             (search.isEmpty ||
-                item.memo.localizedCaseInsensitiveContains(search) ||
-                CategoryList.title(item.category).localizedCaseInsensitiveContains(search))
+             item.memo.localizedCaseInsensitiveContains(search) ||
+             CategoryList.title(item.category).localizedCaseInsensitiveContains(search))
         }
     }
 
     var body: some View {
-        VStack {
-            Picker("Loại giao dịch", selection: $selected) {
-                Text("Tất cả").tag("all")
-                Text("Chi").tag("expense")
-                Text("Thu").tag("income")
-                Text("Chuyển").tag("transfer")
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal)
-
-            List {
-                if filtered.isEmpty {
-                    ContentUnavailableView("Chưa có giao dịch", systemImage: "tray")
-                        .listRowBackground(Color.clear)
-                } else {
-                    ForEach(filtered) { item in
-                        EntryRow(record: item)
-                            .listRowBackground(Palette.card)
+        ZStack {
+            WallBackdrop()
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 19) {
+                    WallSectionHeader(title: "Dòng tiền của bạn",
+                                      description: "Tất cả khoản thu, chi và chuyển ví",
+                                      icon: "arrow.left.arrow.right")
+                    HStack {
+                        Image(systemName: "magnifyingglass").foregroundStyle(Palette.muted)
+                        TextField("Tìm giao dịch, danh mục...", text: $search)
+                            .font(.subheadline)
+                            .tint(Palette.mint)
+                            .foregroundStyle(.white)
                     }
-                    .onDelete { indices in
-                        for index in indices { context.delete(filtered[index]) }
-                        try? context.save()
+                    .padding(14)
+                    .background(Palette.card, in: RoundedRectangle(cornerRadius: 14))
+                    HStack(spacing: 6) {
+                        filterChip("Tất cả", "all")
+                        filterChip("Chi tiêu", "expense")
+                        filterChip("Thu nhập", "income")
+                        filterChip("Chuyển ví", "transfer")
+                    }
+                    if filtered.isEmpty {
+                        WallSurface {
+                            VStack(spacing: 12) {
+                                Image(systemName: "tray.fill")
+                                    .font(.system(size: 32))
+                                    .foregroundStyle(Palette.mint)
+                                Text("Chưa có giao dịch phù hợp")
+                                    .font(.subheadline)
+                                    .foregroundStyle(Palette.muted)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 135)
+                        }
+                    } else {
+                        WallSurface {
+                            VStack(spacing: 12) {
+                                ForEach(filtered) { item in
+                                    EntryRow(record: item)
+                                        .contextMenu {
+                                            Button("Xóa giao dịch", systemImage: "trash",
+                                                   role: .destructive) {
+                                                deleteTarget = item
+                                            }
+                                        }
+                                    if item.id != filtered.last?.id {
+                                        Rectangle().fill(Palette.softBorder).frame(height: 1)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
+                .padding(.horizontal, 18)
+                .padding(.top, 14)
+                .padding(.bottom, 36)
             }
-            .scrollContentBackground(.hidden)
         }
-        .background(Palette.background.ignoresSafeArea())
         .navigationTitle("Lịch sử")
-        .searchable(text: $search, prompt: "Tìm giao dịch")
+        .navigationBarTitleDisplayMode(.inline)
+        .alert("Xóa giao dịch này?", isPresented: Binding(
+            get: { deleteTarget != nil },
+            set: { if !$0 { deleteTarget = nil } }
+        )) {
+            Button("Xóa", role: .destructive) {
+                if let deleteTarget {
+                    context.delete(deleteTarget)
+                    try? context.save()
+                }
+                deleteTarget = nil
+            }
+            Button("Hủy", role: .cancel) { deleteTarget = nil }
+        } message: {
+            Text("Số dư các ví và báo cáo sẽ được tính lại.")
+        }
+    }
+
+    private func filterChip(_ label: String, _ value: String) -> some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.16)) { selected = value }
+        } label: {
+            Text(label)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(selected == value ? Palette.background : Palette.muted)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity)
+                .background(selected == value ? Palette.mint : Palette.card,
+                            in: RoundedRectangle(cornerRadius: 11))
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -96,113 +163,160 @@ struct EntryFormView: View {
     @State private var feedback = ""
 
     private var amount: Int64 { Money.parse(amountText) ?? 0 }
-    private var wallet: Wallet? { wallets.first { $0.id == walletID } }
-
+    private var selectedWallet: Wallet? { wallets.first { $0.id == walletID } }
     private var verdict: RubikVerdict? {
-        guard let wallet, amount > 0 else { return nil }
+        guard let selectedWallet, amount > 0 else { return nil }
         return RubikBrain.review(amount: amount, kind: kind, category: category,
-                                 wallet: wallet, records: records, budgets: budgets,
-                                 transactionDate: date)
+                                 wallet: selectedWallet, records: records,
+                                 budgets: budgets, transactionDate: date)
     }
-
     private var canSave: Bool {
         guard amount > 0, walletID != nil else { return false }
-        if kind == .transfer {
-            return destinationID != nil && destinationID != walletID
-        }
-        return true
+        return kind != .transfer || (destinationID != nil && destinationID != walletID)
     }
 
     var body: some View {
-        Form {
-            Section("Giao dịch") {
-                Picker("Loại", selection: $kind) {
-                    ForEach(RecordKind.allCases) { item in
-                        Text(item.label).tag(item)
-                    }
-                }
-                Picker("Ví nguồn", selection: $walletID) {
-                    Text("Chọn ví").tag(nil as UUID?)
-                    ForEach(wallets) { item in
-                        Text(item.name).tag(Optional(item.id))
-                    }
-                }
-                if kind == .transfer {
-                    Picker("Ví đích", selection: $destinationID) {
-                        Text("Chọn ví").tag(nil as UUID?)
-                        ForEach(wallets) { item in
-                            Text(item.name).tag(Optional(item.id))
+        ZStack {
+            WallBackdrop()
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 19) {
+                    WallSectionHeader(title: "Ghi giao dịch",
+                                      description: "Nhanh gọn, chính xác, có RUBIK phân tích",
+                                      icon: "square.and.pencil")
+                    HStack(spacing: 8) {
+                        ForEach(RecordKind.allCases) { value in
+                            Button {
+                                withAnimation { kind = value }
+                            } label: {
+                                VStack(spacing: 7) {
+                                    Image(systemName: value.icon)
+                                        .font(.title3)
+                                    Text(value.label)
+                                        .font(.caption.weight(.semibold))
+                                }
+                                .foregroundStyle(kind == value ? Palette.background : Palette.muted)
+                                .frame(maxWidth: .infinity, minHeight: 74)
+                                .background(kind == value ? Palette.mint : Palette.card,
+                                            in: RoundedRectangle(cornerRadius: 15))
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
-                }
-                HStack {
-                    Text("Số tiền (VND)")
-                    Spacer()
-                    TextField("150000", text: $amountText)
-                        .keyboardType(.numberPad)
-                        .multilineTextAlignment(.trailing)
-                }
-                if kind != .transfer {
-                    Picker("Danh mục", selection: $category) {
-                        ForEach(kind == .expense ? CategoryList.expenses : CategoryList.incomes,
-                                id: \.id) { item in
-                            Text(item.label).tag(item.id)
+                    WallSurface {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("SỐ TIỀN (VND)")
+                                .font(.system(size: 10, weight: .heavy))
+                                .tracking(2)
+                                .foregroundStyle(Palette.muted)
+                            HStack(alignment: .firstTextBaseline) {
+                                TextField("0", text: $amountText)
+                                    .font(.system(size: 34, weight: .heavy, design: .rounded))
+                                    .keyboardType(.numberPad)
+                                    .tint(Palette.mint)
+                                Text("₫")
+                                    .font(.title2.bold())
+                                    .foregroundStyle(Palette.mint)
+                            }
+                            Rectangle().fill(Palette.softBorder).frame(height: 1)
+                            Text("RUBIK sẽ phân tích khi bạn nhập số tiền")
+                                .font(.caption)
+                                .foregroundStyle(Palette.muted)
                         }
                     }
-                }
-                TextField("Ghi chú (tùy chọn)", text: $memo)
-                DatePicker("Ngày", selection: $date, displayedComponents: .date)
-            }
+                    WallSurface {
+                        VStack(alignment: .leading, spacing: 14) {
+                            entryPickerTitle("Ví thanh toán", icon: "wallet.bifold.fill")
+                            Picker("Ví thanh toán", selection: $walletID) {
+                                Text("Chọn ví").tag(nil as UUID?)
+                                ForEach(wallets) { wallet in
+                                    Text(wallet.name).tag(Optional(wallet.id))
+                                }
+                            }
+                            .tint(Palette.mint)
 
-            if let verdict {
-                Section("RUBIK đánh giá") {
-                    RubikCard(verdict: verdict)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                }
-            }
-
-            Section {
-                Button {
-                    if verdict?.level == .hard && kind == .expense {
-                        showHardConfirmation = true
-                    } else {
-                        save()
+                            if kind == .transfer {
+                                Divider().overlay(Palette.softBorder)
+                                entryPickerTitle("Chuyển đến ví", icon: "arrow.right.circle")
+                                Picker("Ví đích", selection: $destinationID) {
+                                    Text("Chọn ví").tag(nil as UUID?)
+                                    ForEach(wallets) { wallet in
+                                        Text(wallet.name).tag(Optional(wallet.id))
+                                    }
+                                }
+                                .tint(Palette.mint)
+                            } else {
+                                Divider().overlay(Palette.softBorder)
+                                entryPickerTitle("Danh mục", icon: "square.grid.2x2.fill")
+                                Picker("Danh mục", selection: $category) {
+                                    ForEach(kind == .income ? CategoryList.incomes :
+                                            CategoryList.expenses, id: \.id) { category in
+                                        Text(category.label).tag(category.id)
+                                    }
+                                }
+                                .tint(Palette.mint)
+                            }
+                            Divider().overlay(Palette.softBorder)
+                            entryPickerTitle("Ghi chú", icon: "text.bubble")
+                            TextField("Ví dụ: Cà phê sáng", text: $memo)
+                                .textFieldStyle(.plain)
+                                .tint(Palette.mint)
+                            Divider().overlay(Palette.softBorder)
+                            DatePicker("Ngày giao dịch", selection: $date, displayedComponents: .date)
+                                .tint(Palette.mint)
+                                .font(.subheadline)
+                        }
                     }
-                } label: {
-                    Label("Lưu giao dịch", systemImage: "checkmark.circle.fill")
-                        .frame(maxWidth: .infinity)
+                    if let verdict {
+                        RubikCard(verdict: verdict)
+                    }
+                    if wallets.isEmpty {
+                        Text("Tạo ví tại tab Ví & quỹ trước khi thêm giao dịch.")
+                            .font(.caption)
+                            .foregroundStyle(Palette.gold)
+                    }
+                    WallPrimaryButton(title: "Lưu giao dịch", icon: "checkmark.circle.fill") {
+                        if verdict?.level == .hard && kind == .expense {
+                            showHardConfirmation = true
+                        } else {
+                            save()
+                        }
+                    }
+                    .disabled(!canSave)
+                    .opacity(canSave ? 1 : 0.45)
+                    if !feedback.isEmpty {
+                        Text(feedback)
+                            .font(.footnote)
+                            .foregroundStyle(Palette.mint)
+                    }
                 }
-                .disabled(!canSave)
-
-                if !feedback.isEmpty {
-                    Text(feedback).font(.footnote).foregroundStyle(Palette.mint)
-                }
-                if wallets.isEmpty {
-                    Text("Hãy tạo một ví trong tab Ví & quỹ trước khi ghi giao dịch.")
-                        .font(.footnote)
-                        .foregroundStyle(.orange)
-                }
+                .padding(.horizontal, 18)
+                .padding(.top, 14)
+                .padding(.bottom, 34)
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(Palette.background.ignoresSafeArea())
-        .navigationTitle("Ghi thu chi")
+        .navigationTitle("Thêm giao dịch")
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             if walletID == nil { walletID = wallets.first?.id }
         }
         .onChange(of: wallets.count) { _, _ in
             if walletID == nil { walletID = wallets.first?.id }
         }
-        .onChange(of: kind) { _, newKind in
-            category = newKind == .income ? "salary" : "food"
+        .onChange(of: kind) { _, value in
+            category = value == .income ? "salary" : "food"
         }
         .alert("RUBIK muốn bạn cân nhắc", isPresented: $showHardConfirmation) {
             Button("Vẫn lưu") { save() }
-            Button("Xem lại", role: .cancel) { }
+            Button("Xem lại", role: .cancel) {}
         } message: {
-            Text(verdict?.reason ?? "Khoản chi có thể ảnh hưởng ngân sách.")
+            Text(verdict?.reason ?? "Khoản chi có thể ảnh hưởng ngân sách của bạn.")
         }
+    }
+
+    private func entryPickerTitle(_ title: String, icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Palette.muted)
     }
 
     private func save() {
@@ -215,12 +329,12 @@ struct EntryFormView: View {
                                     date: date))
         do {
             try context.save()
-            feedback = "Đã lưu \(Money.format(amount)). RUBIK đã cập nhật số dư!"
+            feedback = "Đã ghi \(Money.format(amount))."
             amountText = ""
             memo = ""
             dismiss()
         } catch {
-            feedback = "Không thể lưu giao dịch: \(error.localizedDescription)"
+            feedback = "Lỗi lưu: \(error.localizedDescription)"
         }
     }
 }

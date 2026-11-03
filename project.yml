@@ -14,6 +14,11 @@ targets:
     platform: iOS
     sources:
       - path: ViePnWallAI
+        excludes:
+          - Resources
+      - path: ViePnWallAI/Resources
+        buildPhase: resources
+        optional: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: vn.viepn.wallai

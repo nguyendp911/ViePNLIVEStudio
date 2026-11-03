@@ -13,10 +13,10 @@ struct ViePnWallAIApp: App {
 }
 
 enum Palette {
-    static let background = Color(red: 0.045, green: 0.075, blue: 0.125)
-    static let card = Color(red: 0.105, green: 0.155, blue: 0.235)
-    static let mint = Color(red: 0.30, green: 0.90, blue: 0.73)
-    static let muted = Color(red: 0.64, green: 0.72, blue: 0.82)
+    static let background = Color(red: 0.042, green: 0.063, blue: 0.113)
+    static let card = Color(red: 0.082, green: 0.109, blue: 0.185)
+    static let mint = Color(red: 0.38, green: 0.95, blue: 0.77)
+    static let muted = Color(red: 0.61, green: 0.68, blue: 0.79)
 }
 
 struct ContentView: View {
@@ -38,6 +38,8 @@ struct ContentView: View {
                 .tabItem { Label("Ví & quỹ", systemImage: "wallet.bifold.fill") }
         }
         .tint(Palette.mint)
+        .toolbarBackground(Palette.background, for: .tabBar)
+        .toolbarBackground(.visible, for: .tabBar)
         .task {
             guard !didSeed else { return }
             didSeed = true
