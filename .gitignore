@@ -1,0 +1,11 @@
+.DS_Store
+*.xcuserstate
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+DerivedData/
+build/
+*.ipa
+*.mobileprovision
+*.p12
+.env
+ViePnWallAI.xcodeproj/

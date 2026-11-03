@@ -1,0 +1,46 @@
+name: Build iOS IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-unsigned:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode information
+        run: xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Archive for physical iPhone (no code signing)
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project ViePnWallAI.xcodeproj \
+            -scheme ViePnWallAI \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/ViePnWallAI.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            archive
+      - name: Pack unsigned IPA
+        run: |
+          set -euo pipefail
+          mkdir -p build/Payload
+          cp -R build/ViePnWallAI.xcarchive/Products/Applications/ViePnWallAI.app build/Payload/
+          cd build
+          zip -qry ../ViePnWallAI-unsigned.ipa Payload
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ViePnWallAI-unsigned-IPA
+          path: ViePnWallAI-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
