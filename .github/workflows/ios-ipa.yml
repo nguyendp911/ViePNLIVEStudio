@@ -15,6 +15,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Xcode information
         run: xcodebuild -version
+      - name: Restore the original RUBIK 3D GLB
+        run: |
+          set -euo pipefail
+          mkdir -p ViePnWallAI/Resources
+          gzip -dc Assets/RubikOriginal.glb.gz > ViePnWallAI/Resources/RubikOriginal.glb
+          echo 'f05d81aa1049a7305afbadd5d5476e47b95ac097715d6a27d97aa1ea42189fb4  ViePnWallAI/Resources/RubikOriginal.glb' | shasum -a 256 -c -
+          test -s ViePnWallAI/Resources/RubikOriginal.glb
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate Xcode project

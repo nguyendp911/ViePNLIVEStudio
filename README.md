@@ -9,18 +9,15 @@
 - Giao diện nhập giao dịch và tìm kiếm lịch sử được thiết kế lại.
 - Robot 3D RUBIK: trình nạp **GLB 2.0** trực tiếp sang SceneKit, không vẽ lại lưới của robot.
 
-## Đưa đúng model RUBIK vào app
+## RUBIK 3D gốc đã được đưa vào repository
 
-Tệp gốc người dùng cung cấp: \`07-rubik-ai-3d(1).glb\`.
+- Tệp người dùng cung cấp: `07-rubik-ai-3d(1).glb` (1.346.416 byte).
+- Tệp lưu tại `Assets/RubikOriginal.glb.gz`, nén GZIP không mất dữ liệu.
+- SHA-256 GLB sau giải nén: `f05d81aa1049a7305afbadd5d5476e47b95ac097715d6a27d97aa1ea42189fb4`.
+- Cả hai workflow build IPA đều tự giải nén thành `ViePnWallAI/Resources/RubikOriginal.glb` trước `xcodegen generate`.
+- `RubikRobot.swift` đọc GLB có sẵn trong bundle iOS, giữ nguyên các mesh, màu và vật liệu từ nguồn. Hiệu ứng cảm xúc Dễ / Vừa / Khó hiển thị kết hợp với robot.
 
-1. Đổi tên tệp thành \`RubikOriginal.glb\`.
-2. Upload tệp vào thư mục \`ViePnWallAI/Resources/\` trên repository GitHub.
-3. Commit lên nhánh \`main\`.
-
-GitHub Actions sẽ tự biên dịch lại. Khi tệp được đóng gói, ứng dụng sẽ dùng **đúng mesh và màu sắc của GLB**, không dùng nhân vật dựng giả. Nếu thiếu tệp, màn hình chỉ hiện chữ dự phòng RUBIK. Mã nguồn tải GLB đã có trong \`ViePnWallAI/RubikRobot.swift\`.
-
-**Lưu ý:** Mã nguồn hiện đã có bộ nạp GLB và giao diện mới, nhưng tệp GLB nhị phân người dùng tải lên chưa được chuyển vào GitHub qua connector. Có thể lấy tệp trong gói model được cung cấp cùng cuộc trò chuyện.
-
+Không cần tự upload tệp 3D nữa. Tệp tài nguyên được đóng vào IPA khi workflow build thành công.
 ## Chức năng bản đầu
 
 - SwiftUI iOS 17+, SwiftData lưu dữ liệu trên thiết bị.
