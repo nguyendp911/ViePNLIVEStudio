@@ -19,6 +19,7 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var playerOutput: AVPlayerItemVideoOutput?
     private var lastMedia: CVPixelBuffer?
     private let mediaAudio = MediaAudioSource()
+    private let voiceProcessor = VoiceProcessor()
     private var mediaRestarting = false
     private var mediaEnded = false
     private var lastAudioPTS = CMTime.invalid
@@ -169,7 +170,7 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             }
             if !settings.micMuted {
                 speechRequest?.appendAudioSampleBuffer(sample)
-                if !(settings.scene == .media && settings.originalMediaAudio && mediaAudio.hasAudio) { emitAudio(PCMControl.applyGain(sample, gain: settings.micGain)) }
+                if !(settings.scene == .media && settings.originalMediaAudio && mediaAudio.hasAudio) { emitAudio(voiceProcessor.process(sample, gain: settings.micGain, preset: settings.voicePreset)) }
             }
         }
     }

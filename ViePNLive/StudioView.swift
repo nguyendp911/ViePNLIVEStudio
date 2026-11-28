@@ -30,6 +30,7 @@ struct StudioView: View {
                 header
                 preview.frame(height: 420)
                 stats
+                if studio.live { Label(studio.directorTip, systemImage: "sparkle.magnifyingglass").font(.caption).foregroundStyle(mint).frame(maxWidth: .infinity, alignment: .leading).padding(10).background(panel, in: RoundedRectangle(cornerRadius: 12)) }
                 HStack(spacing: 6) {
                     ForEach(Tool.allCases, id: \.self) { item in
                         Button { tool = item } label: {
@@ -146,6 +147,7 @@ struct StudioView: View {
             case .audio:
                 Toggle("Tắt microphone", isOn: $studio.settings.micMuted).tint(mint)
                 HStack(spacing: 4) { ForEach(0..<20) { i in RoundedRectangle(cornerRadius: 2).fill(Float(i + 1)/20 <= studio.micLevel ? mint : .white.opacity(0.09)).frame(height: 18) } }
+                Picker("Giọng nói", selection: $studio.settings.voicePreset) { Text("Gốc").tag("Clean"); Text("Lọc âm trầm").tag("LowCut"); Text("Rõ giọng").tag("Clarity"); Text("Broadcast").tag("Broadcast") }
                 slider("Gain microphone", $studio.settings.micGain, 0...2)
                 slider("Gain video", $studio.settings.mediaGain, 0...2)
                 Text("Mức tín hiệu microphone; gain PCM áp dụng cho định dạng được hỗ trợ.").font(.caption).foregroundStyle(.secondary)
@@ -172,11 +174,12 @@ struct StudioView: View {
     }
     private var actionBar: some View {
         Button {
-            if studio.live { confirmStop = true }
+            if studio.reconnecting { studio.cancelRetry() }
+            else if studio.live { confirmStop = true }
             else if studio.canStart { confirmStart = true }
             else { destination = true }
         } label: {
-            HStack { if studio.busy { ProgressView().tint(.white) } else { Image(systemName: studio.live ? "stop.circle.fill" : "dot.radiowaves.left.and.right") }; Text(studio.busy ? studio.phase.rawValue : studio.live ? "KẾT THÚC LIVE" : "GO LIVE").fontWeight(.heavy) }
+            HStack { if studio.busy { ProgressView().tint(.white) } else { Image(systemName: studio.live ? "stop.circle.fill" : "dot.radiowaves.left.and.right") }; Text(studio.reconnecting ? "HỦY KẾT NỐI LẠI" : studio.busy ? studio.phase.rawValue : studio.live ? "KẾT THÚC LIVE" : "GO LIVE").fontWeight(.heavy) }
                 .frame(maxWidth: .infinity).frame(height: 54).background(LinearGradient(colors: [.pink, .purple], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 15)).foregroundStyle(.white)
         }.buttonStyle(.plain).disabled(studio.busy).padding(.horizontal, 16).padding(.vertical, 10).background(background)
     }
@@ -185,6 +188,7 @@ struct StudioView: View {
             Form {
                 Section("Đích phát") { TextField("rtmps://server/app", text: $studio.server).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled(); SecureField("Stream Key", text: $studio.key).textInputAutocapitalization(.never).autocorrectionDisabled() }.disabled(studio.live || studio.busy)
                 Section("Chất lượng") { Picker("H.264 / AAC", selection: $studio.quality) { ForEach(Quality.allCases) { Text($0.rawValue).tag($0) } } }.disabled(studio.live || studio.busy)
+                Section("Đường truyền") { Toggle("Giảm bitrate khi FPS thấp", isOn: $studio.settings.adaptiveBitrate); Toggle("Thử nối lại khi mất kết nối", isOn: $studio.settings.autoReconnect); Text("Tối đa 3 lần khi RTMP ngắt. TikTok có thể không giữ phiên LIVE cũ.").font(.caption) }
                 Section("Bảo vệ thiết bị") { Toggle("Thermal Guard", isOn: $studio.settings.thermalGuard); LabeledContent("Nhiệt độ", value: studio.thermal); LabeledContent("Bitrate mục tiêu", value: "\(studio.actualBitrate / 1000) kbps") }
                 Section("Lưu ý") { Text("Cần Stream Key chính thức của TikTok. Bản ghi được lưu cục bộ sau khi dừng LIVE. Giữ ứng dụng ở foreground.").font(.footnote) }
             }.navigationTitle("Cấu hình livestream").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Xong") { destination = false }.tint(mint) } }

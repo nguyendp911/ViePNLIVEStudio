@@ -30,9 +30,14 @@ import Network
     private var continuation: AsyncStream<CMSampleBuffer>.Continuation?
     private var generation = UUID()
     private var preparing = false
+    private var retryTask: Task<Void, Never>?
+    private var retryAttempts = 0
+    @Published private(set) var reconnecting = false
+    @Published private(set) var directorTip = "Chuẩn bị khung hình và kiểm tra microphone."
+    private var slowTicks = 0
     var busy: Bool { phase == .connecting || phase == .stopping }
     var live: Bool { phase == .live }
-    var canStart: Bool { ready && !busy && !live && (try? BroadcastTarget(server: server, key: key)) != nil }
+    var canStart: Bool { ready && !busy && !live && !reconnecting && (try? BroadcastTarget(server: server, key: key)) != nil }
     init() {
         capture.onPreview = { [weak self] image in Task { @MainActor in self?.preview = image } }
         capture.onMeter = { [weak self] level in Task { @MainActor in self?.micLevel = level } }
@@ -54,7 +59,8 @@ import Network
         let front = !settings.cameraFront
         do { try await capture.flip(to: front); settings.cameraFront = front } catch { self.error = "Không thể đổi camera." }
     }
-    func start() async {
+    func start() async { retryTask?.cancel(); retryTask = nil; reconnecting = false; retryAttempts = 0; await connect() }
+    private func connect() async {
         guard canStart, let target = try? BroadcastTarget(server: server, key: key) else { return }
         phase = .connecting; error = nil; elapsed = 0; fps = 0
         let run = UUID(); generation = run
@@ -76,12 +82,14 @@ import Network
             pump = Task.detached(priority: .userInitiated) { for await frame in frames { if Task.isCancelled { break }; await output.append(frame) } }
             await capture.setSink(writer)
             guard generation == run else { return }
-            phase = .live; actualBitrate = quality.bitrate
+            phase = .live; actualBitrate = quality.bitrate; slowTicks = 0
             observer = Task { [weak self] in
                 for await status in await conn.status {
                     guard !Task.isCancelled, let self, self.generation == run else { break }
                     if ["NetConnection.Connect.Closed", "NetConnection.Connect.Failed", "NetConnection.Connect.Rejected", "NetConnection.Connect.InvalidApp"].contains(status.code) {
-                        await self.stop(failed: true); break
+                        let retry = status.code == "NetConnection.Connect.Closed" || status.code == "NetConnection.Connect.Failed"
+                        await self.stop(failed: true)
+                        if retry { self.scheduleReconnect() }; break
                     }
                 }
             }
@@ -92,8 +100,14 @@ import Network
                     self.elapsed = Int(Date().timeIntervalSince(started)); self.fps = await output.currentFPS
                     let thermalState = ProcessInfo.processInfo.thermalState
                     self.thermal = thermalState == .critical ? "Rất nóng" : thermalState == .serious ? "Nóng" : thermalState == .fair ? "Ấm" : "Bình thường"
-                    let cap = self.settings.thermalGuard && thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue ? min(self.quality.bitrate, 1_800_000) : self.quality.bitrate
+                    let thermalCap = self.settings.thermalGuard && thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue ? min(self.quality.bitrate, 1_800_000) : self.quality.bitrate
+                    if self.fps < 24 && self.elapsed > 5 { self.slowTicks += 1 } else { self.slowTicks = 0 }
+                    var cap = min(thermalCap, self.actualBitrate)
+                    if self.settings.adaptiveBitrate && self.slowTicks == 3 { cap = max(1_200_000, Int(Double(cap) * 0.75)) }
+                    if !self.settings.adaptiveBitrate || (self.elapsed % 15 == 0 && self.fps >= 28 && self.slowTicks == 0) { cap = min(thermalCap, cap + 300_000) }
                     if cap != self.actualBitrate { var v = await output.videoSettings; v.bitRate = cap; await output.setVideoSettings(v); self.actualBitrate = cap }
+                    self.directorTip = thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue ? "Thiết bị nóng: giảm hiệu ứng, để iPhone thông thoáng." : self.fps < 24 && self.elapsed > 5 ? "Khung hình chậm: giảm hiệu ứng hoặc bitrate." : self.settings.scene == .media ? "Đang phát video ghi trước; kiểm tra quyền sử dụng nội dung." : self.micLevel < 0.015 && !self.settings.micMuted ? "Tín hiệu micro thấp; kiểm tra nếu bạn đang nói." : self.elapsed > 0 && self.elapsed % 300 < 8 ? "Có thể nhắc lại chủ đề hoặc thông tin sản phẩm." : "Đường truyền đang hoạt động; giữ nội dung và bố cục ổn định."
+                    if self.elapsed > 60 { self.retryAttempts = 0 }
                     try? await Task.sleep(for: .seconds(1))
                 }
             }
@@ -101,7 +115,21 @@ import Network
             if generation == run { await stop(failed: true); self.error = "RTMP bị từ chối hoặc mất kết nối. Kiểm tra URL, Stream Key và quyền LIVE. Không hiển thị thông tin bí mật trong lỗi." }
         }
     }
+    private func scheduleReconnect() {
+        guard settings.autoReconnect, retryAttempts < 3, ready, phase == .failed else { return }
+        retryTask?.cancel(); retryAttempts += 1; reconnecting = true; error = nil
+        let attempt = retryAttempts
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Double(attempt * 3)))
+            guard let self, !Task.isCancelled, self.reconnecting else { return }
+            self.reconnecting = false
+            if self.network == "Mất mạng" { self.scheduleReconnect(); return }
+            await self.connect()
+        }
+    }
+    func cancelRetry() { retryTask?.cancel(); retryTask = nil; reconnecting = false }
     func stop(failed: Bool = false) async {
+        if !failed { cancelRetry() }
         guard phase == .live || phase == .connecting else { return }
         generation = UUID(); phase = .stopping
         let conn = connection; let output = stream
@@ -112,5 +140,5 @@ import Network
         fps = 0; actualBitrate = 0; phase = failed ? .failed : .idle
         if failed { error = "Kết nối đã bị gián đoạn. Hãy kiểm tra TikTok LIVE và kết nối lại." }
     }
-    func background() async { await stop(); capture.shutdown(); ready = false; preview = nil }
+    func background() async { cancelRetry(); await stop(); capture.shutdown(); ready = false; preview = nil }
 }
