@@ -17,6 +17,10 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var player: AVPlayer?
     private var playerOutput: AVPlayerItemVideoOutput?
     private var lastMedia: CVPixelBuffer?
+    private let mediaAudio = MediaAudioSource()
+    private var mediaRestarting = false
+    private var mediaEnded = false
+    private var lastAudioPTS = CMTime.invalid
     private var speechRequest: SFSpeechAudioBufferRecognitionRequest?
     private var speechTask: SFSpeechRecognitionTask?
     private let speech = SFSpeechRecognizer(locale: Locale(identifier: "vi-VN"))
@@ -75,23 +79,34 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     func update(_ value: StudioSettings) {
         queue.async {
             let old = self.settings; self.settings = value
-            if old.mediaURL != value.mediaURL || old.scene != value.scene { self.configureMedia() }
+            if old.mediaURL != value.mediaURL || old.scene != value.scene || old.originalMediaAudio != value.originalMediaAudio { self.configureMedia() }
             if old.captions != value.captions { if value.captions { self.startSpeech() } else { self.stopSpeech() } }
         }
     }
     private func configureMedia() {
-        player?.pause(); player = nil; playerOutput = nil; lastMedia = nil
+        player?.pause(); player = nil; playerOutput = nil; lastMedia = nil; mediaAudio.close(); mediaRestarting = false; mediaEnded = false
         guard settings.scene == .media, let url = settings.mediaURL else { return }
         let item = AVPlayerItem(url: url)
         let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
         item.add(output); let p = AVPlayer(playerItem: item); p.isMuted = true
-        playerOutput = output; player = p; p.play()
+        playerOutput = output; player = p; if settings.originalMediaAudio { mediaAudio.open(url) }; p.play()
     }
     private func mediaFrame() -> CVPixelBuffer? {
         guard let player, let output = playerOutput else { return nil }
         let time = output.itemTime(forHostTime: CACurrentMediaTime())
         if output.hasNewPixelBuffer(forItemTime: time), let buf = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) { lastMedia = buf }
-        if let item = player.currentItem, item.duration.isNumeric, CMTimeCompare(player.currentTime(), item.duration) >= 0 { player.pause() }
+        if let item = player.currentItem, item.duration.isNumeric, CMTimeCompare(player.currentTime(), item.duration) >= 0 {
+            if settings.mediaLoop, !mediaRestarting, let url = settings.mediaURL {
+                mediaRestarting = true; lastMedia = nil; mediaAudio.close()
+                player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak player] finished in
+                    self?.queue.async {
+                        guard let self, let player, self.player === player else { return }
+                        if finished { if self.settings.originalMediaAudio { self.mediaAudio.open(url) }; player.play() }
+                        self.mediaRestarting = false
+                    }
+                }
+            } else if !settings.mediaLoop && !mediaEnded { mediaEnded = true; player.pause(); lastMedia = nil; mediaAudio.close() }
+        }
         return lastMedia
     }
     private func startSpeech() {
@@ -119,27 +134,43 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     }
     func setSink(_ value: AsyncStream<CMSampleBuffer>.Continuation?) async {
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in queue.async {
-            if value != nil && self.sink == nil { self.recorder.begin() }
+            if value != nil && self.sink == nil { self.lastAudioPTS = .invalid; self.recorder.begin(); if self.settings.scene == .media { self.configureMedia() } }
             if value == nil { self.recorder.finish() }
             self.sink = value; c.resume()
         } }
     }
-    func shutdown() { queue.async { self.sink?.finish(); self.sink = nil; self.recorder.finish(); self.stopSpeech(); self.player?.pause(); if self.session.isRunning { self.session.stopRunning() }; try? AVAudioSession.sharedInstance().setActive(false) } }
+    func shutdown() { queue.async { self.sink?.finish(); self.sink = nil; self.recorder.finish(); self.stopSpeech(); self.player?.pause(); self.mediaAudio.close(); if self.session.isRunning { self.session.stopRunning() }; try? AVAudioSession.sharedInstance().setActive(false) } }
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
         let now = ProcessInfo.processInfo.systemUptime
         if output === video {
             let shouldPreview = now - lastPreview > 0.09
             if shouldPreview { lastPreview = now }
-            guard let (frame, thumbnail) = renderer.render(sample, media: settings.scene == .media ? mediaFrame() : nil, settings: settings, caption: caption, preview: shouldPreview) else { return }
+            var effective = settings
+            if settings.thermalGuard && ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue { effective.backgroundBlur = false; effective.softness = 0; effective.faceLight = 0 }
+            let media = settings.scene == .media ? mediaFrame() : nil
+            guard let (frame, thumbnail) = renderer.render(sample, media: media, settings: effective, caption: caption, preview: shouldPreview) else { return }
             if let thumbnail { onPreview?(thumbnail) }
-            if let sink { sink.yield(frame); recorder.append(frame, isVideo: true) }
+            if let sink {
+                sink.yield(frame); recorder.append(frame, isVideo: true)
+                if settings.scene == .media, settings.originalMediaAudio, !mediaRestarting, let player {
+                    mediaAudio.drain(itemTime: player.currentTime(), captureTime: CMSampleBufferGetPresentationTimeStamp(sample), gain: settings.mediaGain) { self.emitAudio($0) }
+                }
+            }
         } else if output === audio {
             if now - lastAudioMeter > 0.10 {
                 lastAudioMeter = now
                 let power = connection.audioChannels.first?.averagePowerLevel ?? -80
                 onMeter?(settings.micMuted ? 0 : min(1, max(0, pow(10, power / 20) * 4)))
             }
-            if !settings.micMuted { speechRequest?.appendAudioSampleBuffer(sample); if let sink { sink.yield(sample); recorder.append(sample, isVideo: false) } }
+            if !settings.micMuted {
+                speechRequest?.appendAudioSampleBuffer(sample)
+                if !(settings.scene == .media && settings.originalMediaAudio && mediaAudio.hasAudio) { emitAudio(PCMControl.applyGain(sample, gain: settings.micGain)) }
+            }
         }
+    }
+    private func emitAudio(_ sample: CMSampleBuffer) {
+        guard let sink else { return }; let pts = CMSampleBufferGetPresentationTimeStamp(sample)
+        guard pts.isNumeric, !lastAudioPTS.isNumeric || CMTimeCompare(pts, lastAudioPTS) > 0 else { return }
+        lastAudioPTS = pts; sink.yield(sample); recorder.append(sample, isVideo: false)
     }
 }

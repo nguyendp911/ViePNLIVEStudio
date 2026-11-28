@@ -22,16 +22,16 @@ enum StudioError: LocalizedError {
         }
     }
 }
-enum StudioScene: String, CaseIterable, Identifiable {
+enum StudioScene: String, CaseIterable, Identifiable, Codable {
     case camera = "Camera", talk = "Trò chuyện", product = "Sản phẩm", pause = "Tạm nghỉ", media = "Video"
     var id: String { rawValue }
     var icon: String { switch self { case .camera: return "video"; case .talk: return "bubble.left"; case .product: return "bag"; case .pause: return "pause.circle"; case .media: return "play.rectangle" } }
 }
-enum Look: String, CaseIterable, Identifiable {
+enum Look: String, CaseIterable, Identifiable, Codable {
     case natural = "Tự nhiên", cinema = "Cinema", warm = "Ấm", mono = "Đen trắng"
     var id: String { rawValue }
 }
-struct StudioSettings: Equatable {
+struct StudioSettings: Equatable, Codable {
     var scene: StudioScene = .camera
     var look: Look = .natural
     var title = "VIEPN LIVE"
@@ -46,6 +46,13 @@ struct StudioSettings: Equatable {
     var mediaURL: URL?
     var captions = false
     var zoom: Double = 1
+    var originalMediaAudio = true
+    var mediaLoop = false
+    var micGain: Double = 1
+    var mediaGain: Double = 1
+    var thermalGuard = true
+    var logoText = ""
+    var faceLight: Double = 0
 }
 enum Quality: String, CaseIterable, Identifiable {
     case economy = "720p · 1.8 Mbps", standard = "720p · 3 Mbps", high = "720p · 4.5 Mbps"

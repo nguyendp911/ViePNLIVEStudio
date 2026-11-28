@@ -40,6 +40,17 @@ final class FrameRenderer {
             let soft = frame.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: settings.softness * 3]).cropped(to: bounds)
             frame = soft.applyingFilter("CIDissolveTransition", parameters: [kCIInputTargetImageKey: frame, kCIInputTimeKey: 0.65]).cropped(to: bounds)
         }
+        if settings.faceLight > 0 && !isMedia && settings.scene != .pause {
+            let request = VNDetectFaceRectanglesRequest()
+            let handler = VNImageRequestHandler(ciImage: frame, options: [:])
+            if (try? handler.perform([request])) != nil, let face = request.results?.max(by: { $0.boundingBox.width < $1.boundingBox.width }) {
+                let r = face.boundingBox
+                let center = CIVector(x: r.midX * bounds.width, y: r.midY * bounds.height)
+                let radius = max(r.width * bounds.width, r.height * bounds.height) * 0.55
+                let mask = CIFilter(name: "CIRadialGradient", parameters: ["inputCenter": center, "inputRadius0": radius * 0.25, "inputRadius1": radius * 1.35, "inputColor0": CIColor.white, "inputColor1": CIColor.black])?.outputImage?.cropped(to: bounds)
+                if let mask { let lit = frame.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: settings.faceLight * 0.65]); frame = lit.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: frame, kCIInputMaskImageKey: mask]) }
+            }
+        }
         switch settings.look {
         case .natural: break
         case .cinema: frame = frame.applyingFilter("CIPhotoEffectProcess")
@@ -71,6 +82,7 @@ final class FrameRenderer {
             }
             if s.scene == .pause { draw("TẠM NGHỈ", at: 480, size: 46, weight: .heavy); draw("Chúng tôi sẽ trở lại", at: 560, size: 26, weight: .medium) }
             if s.scene == .media { UIColor.black.withAlphaComponent(0.7).setFill(); UIBezierPath(roundedRect: CGRect(x: 40,y: 130,width: 310,height: 50),cornerRadius: 12).fill(); ("VIDEO ĐÃ GHI" as NSString).draw(at: CGPoint(x: 60,y: 140),withAttributes:[.font:UIFont.boldSystemFont(ofSize: 24),.foregroundColor:UIColor.white]) }
+            if !s.logoText.isEmpty { draw(String(s.logoText.prefix(30)), at: 220, size: 25, weight: .bold) }
             if s.showBanner {
                 UIColor.black.withAlphaComponent(0.78).setFill()
                 UIBezierPath(roundedRect: CGRect(x: 35,y: 940,width: 650,height: 144),cornerRadius: 20).fill()

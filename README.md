@@ -1,8 +1,6 @@
-# ViePN LIVE Studio 1.1
-Native iOS 17+ studio. Bundle ID retained from previous app: vn.viepn.wallai.
-Generate project: brew install xcodegen && xcodegen generate. Open ViePNLive.xcodeproj.
-Unsigned IPA workflow runs on main. Use your existing Apple ID signing tool/profile for physical device installation. No Apple signing secrets are stored here.
-Enter authorized TikTok RTMP/RTMPS server and stream key. Access depends on TikTok account eligibility.
-Features: camera, color presets, exposure, saturation, soft focus (not face retouch), person background blur, zoom crop, scene/banner, microphone mute/meter, preview, streaming quality, local auto recording, replay library and local playback, video scene (silent clip with live microphone), teleprompter, on-device speech captions when Vietnamese recognition is supported.
-Replay records the rendered feed locally; not TikTok's server-side recording. Video scenes do not mix prerecorded audio yet. Keep app foreground. No access to TikTok comments, gifts, PK or shopping APIs.
-Pending: full audio mixing and voice effects, face retouch, rolling replay/highlight editor, screen broadcast extension, multi-camera, AI director, adaptive bitrate/reconnect, actual device and TikTok verification. Use owned media and disclose prerecorded content where required.
+# ViePN LIVE Studio 1.2
+Bundle ID: vn.viepn.wallai. iOS 17+. XcodeGen + HaishinKit 2.0.1. Build unsigned via Actions; existing signed workflow retained.
+
+New in 1.2: source audio for recorded video via timestamp-rebased PCM decoding (select video OR microphone), video loop, audio gain for supported PCM formats, manual replay trim/export MP4 with 15/30/60s range shortcuts, local visual preset, watermark text, face-region exposure, thermal effect bypass and bitrate target cap. Uses authorized RTMP stream key and labels prerecorded content. All replay files are local. No automatic TikTok upload or live permission bypass.
+
+Limitations: video+mic simultaneous mixer and advanced EQ/voice effects, screen broadcast extension, multi-camera, automatic highlight, instant rolling replay, reconnect, remote control, AI director and 3D studio remain pending. No TikTok partner APIs for gifts, PK or shopping. Device and TikTok end-to-end validation required. Media audio resampling/source transitions require real device testing. Keep app foreground.

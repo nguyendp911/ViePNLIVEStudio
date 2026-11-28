@@ -124,7 +124,11 @@ struct StudioView: View {
                 }
                 Button("Nhập video từ Files") { importer = true }.foregroundStyle(mint)
                 Button("Kho replay / phát lại video LIVE") { replay = true }.foregroundStyle(mint)
-                if studio.settings.scene == .media { Text("Video đã ghi được gắn nhãn trên luồng; bản này phát hình video và micro trực tiếp, không trộn âm thanh gốc của video.").font(.caption).foregroundStyle(.secondary) }
+                if studio.settings.scene == .media {
+                    Toggle("Âm thanh gốc video", isOn: $studio.settings.originalMediaAudio).tint(mint)
+                    Toggle("Lặp video", isOn: $studio.settings.mediaLoop).tint(mint)
+                    Text("Video được gắn nhãn ghi trước. Chọn âm thanh gốc hoặc micro; không trộn đồng thời.").font(.caption).foregroundStyle(.secondary)
+                }
             case .color:
                 Picker("Preset", selection: $studio.settings.look) { ForEach(Look.allCases) { Text($0.rawValue).tag($0) } }.tint(mint)
                 slider("Phơi sáng", $studio.settings.exposure, -1...1)
@@ -132,14 +136,19 @@ struct StudioView: View {
                 slider("Làm mềm toàn khung", $studio.settings.softness, 0...1)
                 slider("Zoom kỹ thuật số", $studio.settings.zoom, 1...3)
                 Toggle("Làm mờ hậu cảnh Vision", isOn: $studio.settings.backgroundBlur).tint(mint)
+                slider("Ánh sáng khuôn mặt", $studio.settings.faceLight, 0...1)
+                HStack { Button("Lưu preset") { studio.savePreset() }; Spacer(); Button("Nạp preset") { studio.loadPreset() }.disabled(studio.live || studio.busy) }.foregroundStyle(mint)
             case .audio:
                 Toggle("Tắt microphone", isOn: $studio.settings.micMuted).tint(mint)
                 HStack(spacing: 4) { ForEach(0..<20) { i in RoundedRectangle(cornerRadius: 2).fill(Float(i + 1)/20 <= studio.micLevel ? mint : .white.opacity(0.09)).frame(height: 18) } }
-                Text("Mức âm thanh microphone thực tế.").font(.caption).foregroundStyle(.secondary)
+                slider("Gain microphone", $studio.settings.micGain, 0...2)
+                slider("Gain video", $studio.settings.mediaGain, 0...2)
+                Text("Mức tín hiệu microphone; gain PCM áp dụng cho định dạng được hỗ trợ.").font(.caption).foregroundStyle(.secondary)
             case .overlay:
                 Toggle("Banner", isOn: $studio.settings.showBanner).tint(mint)
                 TextField("Tiêu đề", text: $studio.settings.title).textFieldStyle(.roundedBorder)
                 TextField("Nội dung phụ", text: $studio.settings.subtitle).textFieldStyle(.roundedBorder)
+                TextField("Watermark chữ", text: $studio.settings.logoText).textFieldStyle(.roundedBorder)
                 Toggle("Phụ đề tiếng Việt offline", isOn: Binding(get: { studio.settings.captions }, set: { enabled in
                     if !enabled { studio.settings.captions = false; return }
                     SFSpeechRecognizer.requestAuthorization { status in DispatchQueue.main.async { studio.settings.captions = status == .authorized; if status != .authorized { replayError = "Chưa cấp quyền nhận diện giọng nói." } } }
@@ -171,6 +180,7 @@ struct StudioView: View {
             Form {
                 Section("Đích phát") { TextField("rtmps://server/app", text: $studio.server).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled(); SecureField("Stream Key", text: $studio.key).textInputAutocapitalization(.never).autocorrectionDisabled() }.disabled(studio.live || studio.busy)
                 Section("Chất lượng") { Picker("H.264 / AAC", selection: $studio.quality) { ForEach(Quality.allCases) { Text($0.rawValue).tag($0) } } }.disabled(studio.live || studio.busy)
+                Section("Bảo vệ thiết bị") { Toggle("Thermal Guard", isOn: $studio.settings.thermalGuard); LabeledContent("Nhiệt độ", value: studio.thermal); LabeledContent("Bitrate mục tiêu", value: "\(studio.actualBitrate / 1000) kbps") }
                 Section("Lưu ý") { Text("Cần Stream Key chính thức của TikTok. Bản ghi được lưu cục bộ sau khi dừng LIVE. Giữ ứng dụng ở foreground.").font(.footnote) }
             }.navigationTitle("Cấu hình livestream").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Xong") { destination = false }.tint(mint) } }
         }
@@ -184,6 +194,7 @@ struct ReplayLibrary: View {
     @State private var player: AVPlayer?
     @State private var deleteCandidate: URL?
     @State private var error: String?
+    @State private var clipEditor = false
     let onBroadcast: (URL) -> Void
     var body: some View {
         NavigationStack {
@@ -194,6 +205,7 @@ struct ReplayLibrary: View {
                         VideoPlayer(player: player).frame(height: 310)
                         Button("Đưa video này vào phân cảnh LIVE") { player.pause(); onBroadcast(selected) }
                         ShareLink(item: selected) { Label("Chia sẻ MP4", systemImage: "square.and.arrow.up") }
+                        Button { player.pause(); clipEditor = true } label: { Label("Cắt Highlight / Reels", systemImage: "scissors") }
                     }
                 }
                 Section("Bản ghi trên iPhone") {
@@ -206,6 +218,7 @@ struct ReplayLibrary: View {
                     }
                 }
             }.navigationTitle("Replay Studio").toolbar { ToolbarItem(placement: .confirmationAction) { Button("Xong") { player?.pause(); dismiss() } } }
+            .sheet(isPresented: $clipEditor) { if let selected { ClipEditor(source: selected) { load() } } }
             .onAppear { load() }.onDisappear { player?.pause() }.onReceive(NotificationCenter.default.publisher(for: .replayUpdated)) { _ in load() }
             .confirmationDialog("Xóa bản ghi này?", isPresented: Binding(get: { deleteCandidate != nil }, set: { if !$0 { deleteCandidate = nil } })) { Button("Xóa vĩnh viễn", role: .destructive) { if let url = deleteCandidate { if selected == url { player?.pause(); player = nil; selected = nil }; do { try FileManager.default.removeItem(at: url); load() } catch { self.error = error.localizedDescription } }; deleteCandidate = nil } }
             .alert("Không thể xóa", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK") { error = nil } } message: { Text(error ?? "") }

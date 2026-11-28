@@ -7,6 +7,8 @@ import Network
 @MainActor final class StudioController: ObservableObject {
     enum Phase: String { case idle = "CHƯA PHÁT", connecting = "ĐANG KẾT NỐI", live = "ĐANG LIVE", stopping = "ĐANG DỪNG", failed = "GIÁN ĐOẠN" }
     @Published var settings = StudioSettings() { didSet { capture.update(settings) } }
+    @Published private(set) var thermal = "Bình thường"
+    @Published private(set) var actualBitrate = 0
     @Published var quality: Quality = .standard
     @Published var server = ""
     @Published var key = ""
@@ -40,6 +42,8 @@ import Network
         }
         monitor.start(queue: DispatchQueue(label: "vn.viepn.network"))
     }
+    func savePreset() { var preset = settings; preset.scene = .camera; preset.mediaURL = nil; preset.captions = false; if let data = try? JSONEncoder().encode(preset) { UserDefaults.standard.set(data, forKey: "viepn.studio.preset.v2") } }
+    func loadPreset() { guard !live, !busy, let data = UserDefaults.standard.data(forKey: "viepn.studio.preset.v2"), var preset = try? JSONDecoder().decode(StudioSettings.self, from: data) else { return }; preset.cameraFront = settings.cameraFront; settings = preset }
     func prepare() async {
         guard !ready, !preparing else { return }; preparing = true; defer { preparing = false }
         do { try await capture.configure(); ready = true } catch { self.error = error.localizedDescription }
@@ -71,7 +75,7 @@ import Network
             pump = Task.detached(priority: .userInitiated) { for await frame in frames { if Task.isCancelled { break }; await output.append(frame) } }
             await capture.setSink(writer)
             guard generation == run else { return }
-            phase = .live
+            phase = .live; actualBitrate = quality.bitrate
             observer = Task { [weak self] in
                 for await status in await conn.status {
                     guard !Task.isCancelled, let self, self.generation == run else { break }
@@ -85,6 +89,10 @@ import Network
                 while !Task.isCancelled {
                     guard let self, self.generation == run else { return }
                     self.elapsed = Int(Date().timeIntervalSince(started)); self.fps = await output.currentFPS
+                    let thermalState = ProcessInfo.processInfo.thermalState
+                    self.thermal = thermalState == .critical ? "Rất nóng" : thermalState == .serious ? "Nóng" : thermalState == .fair ? "Ấm" : "Bình thường"
+                    let cap = self.settings.thermalGuard && thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue ? min(self.quality.bitrate, 1_800_000) : self.quality.bitrate
+                    if cap != self.actualBitrate { var v = await output.videoSettings; v.bitRate = cap; await output.setVideoSettings(v); self.actualBitrate = cap }
                     try? await Task.sleep(for: .seconds(1))
                 }
             }
@@ -100,7 +108,7 @@ import Network
         await capture.setSink(nil); continuation?.finish(); continuation = nil
         pump?.cancel(); pump = nil; clock?.cancel(); clock = nil; observer?.cancel(); observer = nil
         if let output { _ = try? await output.close() }; if let conn { try? await conn.close() }
-        fps = 0; phase = failed ? .failed : .idle
+        fps = 0; actualBitrate = 0; phase = failed ? .failed : .idle
         if failed { error = "Kết nối đã bị gián đoạn. Hãy kiểm tra TikTok LIVE và kết nối lại." }
     }
     func background() async { await stop(); capture.shutdown(); ready = false; preview = nil }
