@@ -11,13 +11,6 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Restore the original RUBIK 3D GLB
-        run: |
-          set -euo pipefail
-          mkdir -p ViePnWallAI/Resources
-          gzip -dc Assets/RubikOriginal.glb.gz > ViePnWallAI/Resources/RubikOriginal.glb
-          echo 'f05d81aa1049a7305afbadd5d5476e47b95ac097715d6a27d97aa1ea42189fb4  ViePnWallAI/Resources/RubikOriginal.glb' | shasum -a 256 -c -
-          test -s ViePnWallAI/Resources/RubikOriginal.glb
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Import Apple certificate and provisioning profile
@@ -63,11 +56,11 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild \
-            -project ViePnWallAI.xcodeproj \
-            -scheme ViePnWallAI \
+            -project ViePNLive.xcodeproj \
+            -scheme ViePNLive \
             -configuration Release \
             -destination 'generic/platform=iOS' \
-            -archivePath build/ViePnWallAI-Signed.xcarchive \
+            -archivePath build/ViePNLive-Signed.xcarchive \
             DEVELOPMENT_TEAM="$IOS_TEAM_ID" \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY='Apple Distribution' \
@@ -91,14 +84,14 @@ jobs:
           </dict></plist>
           EOF
           xcodebuild -exportArchive \
-            -archivePath build/ViePnWallAI-Signed.xcarchive \
+            -archivePath build/ViePNLive-Signed.xcarchive \
             -exportPath build/export \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
-          cp build/export/ViePnWallAI.ipa ViePnWallAI-signed.ipa
+          cp build/export/ViePNLive.ipa ViePNLive-signed.ipa
       - name: Upload signed IPA
         uses: actions/upload-artifact@v4
         with:
-          name: ViePnWallAI-signed-IPA
-          path: ViePnWallAI-signed.ipa
+          name: ViePNLive-signed-IPA
+          path: ViePNLive-signed.ipa
           if-no-files-found: error
           retention-days: 30
