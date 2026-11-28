@@ -13,6 +13,7 @@ final class FrameRenderer {
     private var overlay: CIImage?
     private var lastSettings: StudioSettings?
     private var lastCaption = ""
+    private var trackingOffset: CGFloat = 0
     init() {
         segment.qualityLevel = .fast
         segment.outputPixelFormat = kCVPixelFormatType_OneComponent8
@@ -24,15 +25,27 @@ final class FrameRenderer {
         let isMedia = settings.scene == .media
         var frame = CIImage(cvPixelBuffer: media ?? camera)
         let e = frame.extent
-        let scale = max(bounds.width / e.width, bounds.height / e.height) * (isMedia ? 1 : CGFloat(settings.zoom))
+        let zoom = isMedia ? 1 : max(CGFloat(settings.zoom), settings.autoFraming ? 1.25 : 1)
+        let scale = max(bounds.width / e.width, bounds.height / e.height) * zoom
+        if settings.autoFraming && !isMedia && settings.scene != .pause {
+            let req = VNDetectFaceRectanglesRequest()
+            if (try? VNImageRequestHandler(ciImage: frame, options: [:]).perform([req])) != nil, let face = req.results?.max(by: { $0.boundingBox.width < $1.boundingBox.width }) {
+                let target = (0.5 - face.boundingBox.midX) * e.width * scale
+                let limit = max(0, (e.width * scale - bounds.width) / 2)
+                trackingOffset = trackingOffset * 0.85 + min(limit, max(-limit, target)) * 0.15
+            }
+        } else { trackingOffset = 0 }
         frame = frame.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY)).transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        frame = frame.transformed(by: CGAffineTransform(translationX: (bounds.width - frame.extent.width) / 2, y: (bounds.height - frame.extent.height) / 2)).cropped(to: bounds)
+        frame = frame.transformed(by: CGAffineTransform(translationX: (bounds.width - frame.extent.width) / 2 + trackingOffset, y: (bounds.height - frame.extent.height) / 2)).cropped(to: bounds)
         if settings.backgroundBlur && !isMedia && settings.scene != .pause {
             let handler = VNImageRequestHandler(ciImage: frame, options: [:])
             if (try? handler.perform([segment])) != nil, let maskBuffer = segment.results?.first?.pixelBuffer {
                 var mask = CIImage(cvPixelBuffer: maskBuffer)
                 mask = mask.transformed(by: CGAffineTransform(scaleX: bounds.width / mask.extent.width, y: bounds.height / mask.extent.height)).cropped(to: bounds)
-                let blurred = frame.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 24]).cropped(to: bounds)
+                let blurred: CIImage
+                if settings.backgroundStyle == "Midnight" { blurred = CIImage(color: CIColor(red: 0.055, green: 0.06, blue: 0.13)).cropped(to: bounds) }
+                else if settings.backgroundStyle == "Studio" { blurred = CIImage(color: CIColor(red: 0.035, green: 0.21, blue: 0.25)).cropped(to: bounds) }
+                else { blurred = frame.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 24]).cropped(to: bounds) }
                 frame = frame.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: blurred, kCIInputMaskImageKey: mask])
             }
         }

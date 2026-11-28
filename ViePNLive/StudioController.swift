@@ -42,6 +42,7 @@ import Network
         }
         monitor.start(queue: DispatchQueue(label: "vn.viepn.network"))
     }
+    func saveReplay(seconds: Int) { guard live else { return }; capture.saveReplay(seconds: seconds) }
     func savePreset() { var preset = settings; preset.scene = .camera; preset.mediaURL = nil; preset.captions = false; if let data = try? JSONEncoder().encode(preset) { UserDefaults.standard.set(data, forKey: "viepn.studio.preset.v2") } }
     func loadPreset() { guard !live, !busy, let data = UserDefaults.standard.data(forKey: "viepn.studio.preset.v2"), var preset = try? JSONDecoder().decode(StudioSettings.self, from: data) else { return }; preset.cameraFront = settings.cameraFront; settings = preset }
     func prepare() async {

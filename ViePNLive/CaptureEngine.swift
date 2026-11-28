@@ -9,6 +9,7 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private let audio = AVCaptureAudioDataOutput()
     private let renderer = FrameRenderer()
     private let recorder = ReplayRecorder()
+    private lazy var ring = InstantReplay(queue: queue)
     private var input: AVCaptureDeviceInput?
     private var settings = StudioSettings()
     private var sink: AsyncStream<CMSampleBuffer>.Continuation?
@@ -80,6 +81,7 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         queue.async {
             let old = self.settings; self.settings = value
             if old.mediaURL != value.mediaURL || old.scene != value.scene || old.originalMediaAudio != value.originalMediaAudio { self.configureMedia() }
+            if old.instantReplay != value.instantReplay { self.ring.setEnabled(value.instantReplay && self.sink != nil) }
             if old.captions != value.captions { if value.captions { self.startSpeech() } else { self.stopSpeech() } }
         }
     }
@@ -135,23 +137,26 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     func setSink(_ value: AsyncStream<CMSampleBuffer>.Continuation?) async {
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in queue.async {
             if value != nil && self.sink == nil { self.lastAudioPTS = .invalid; self.recorder.begin(); if self.settings.scene == .media { self.configureMedia() } }
-            if value == nil { self.recorder.finish() }
+            if value == nil { self.recorder.finish(); self.ring.setEnabled(false) }
+            else { self.ring.setEnabled(self.settings.instantReplay) }
             self.sink = value; c.resume()
         } }
     }
-    func shutdown() { queue.async { self.sink?.finish(); self.sink = nil; self.recorder.finish(); self.stopSpeech(); self.player?.pause(); self.mediaAudio.close(); if self.session.isRunning { self.session.stopRunning() }; try? AVAudioSession.sharedInstance().setActive(false) } }
+    func saveReplay(seconds: Int) { queue.async { self.ring.save(seconds: seconds) } }
+    func shutdown() { queue.async { self.sink?.finish(); self.sink = nil; self.recorder.finish(); self.ring.setEnabled(false); self.stopSpeech(); self.player?.pause(); self.mediaAudio.close(); if self.session.isRunning { self.session.stopRunning() }; try? AVAudioSession.sharedInstance().setActive(false) } }
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
         let now = ProcessInfo.processInfo.systemUptime
         if output === video {
             let shouldPreview = now - lastPreview > 0.09
             if shouldPreview { lastPreview = now }
             var effective = settings
-            if settings.thermalGuard && ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue { effective.backgroundBlur = false; effective.softness = 0; effective.faceLight = 0 }
+            if settings.thermalGuard && ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue { effective.backgroundBlur = false; effective.softness = 0; effective.faceLight = 0; effective.autoFraming = false; ring.setEnabled(false) }
+            else if sink != nil { ring.setEnabled(settings.instantReplay) }
             let media = settings.scene == .media ? mediaFrame() : nil
             guard let (frame, thumbnail) = renderer.render(sample, media: media, settings: effective, caption: caption, preview: shouldPreview) else { return }
             if let thumbnail { onPreview?(thumbnail) }
             if let sink {
-                sink.yield(frame); recorder.append(frame, isVideo: true)
+                sink.yield(frame); recorder.append(frame, isVideo: true); ring.append(frame, video: true)
                 if settings.scene == .media, settings.originalMediaAudio, !mediaRestarting, let player {
                     mediaAudio.drain(itemTime: player.currentTime(), captureTime: CMSampleBufferGetPresentationTimeStamp(sample), gain: settings.mediaGain) { self.emitAudio($0) }
                 }
@@ -171,6 +176,6 @@ final class CaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private func emitAudio(_ sample: CMSampleBuffer) {
         guard let sink else { return }; let pts = CMSampleBufferGetPresentationTimeStamp(sample)
         guard pts.isNumeric, !lastAudioPTS.isNumeric || CMTimeCompare(pts, lastAudioPTS) > 0 else { return }
-        lastAudioPTS = pts; sink.yield(sample); recorder.append(sample, isVideo: false)
+        lastAudioPTS = pts; sink.yield(sample); recorder.append(sample, isVideo: false); ring.append(sample, video: false)
     }
 }

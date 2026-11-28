@@ -124,6 +124,9 @@ struct StudioView: View {
                 }
                 Button("Nhập video từ Files") { importer = true }.foregroundStyle(mint)
                 Button("Kho replay / phát lại video LIVE") { replay = true }.foregroundStyle(mint)
+                Toggle("Bộ đệm Instant Replay", isOn: $studio.settings.instantReplay).tint(mint)
+                if studio.live && studio.settings.instantReplay { HStack { ForEach([15,30,60], id: \.self) { seconds in Button("Lưu \(seconds)s") { studio.saveReplay(seconds: seconds) }.buttonStyle(.bordered).tint(mint) } } }
+                Text("Bộ đệm dùng thêm bộ mã hóa và dung lượng; tự tắt khi thiết bị quá nóng.").font(.caption2).foregroundStyle(.secondary)
                 if studio.settings.scene == .media {
                     Toggle("Âm thanh gốc video", isOn: $studio.settings.originalMediaAudio).tint(mint)
                     Toggle("Lặp video", isOn: $studio.settings.mediaLoop).tint(mint)
@@ -137,6 +140,8 @@ struct StudioView: View {
                 slider("Zoom kỹ thuật số", $studio.settings.zoom, 1...3)
                 Toggle("Làm mờ hậu cảnh Vision", isOn: $studio.settings.backgroundBlur).tint(mint)
                 slider("Ánh sáng khuôn mặt", $studio.settings.faceLight, 0...1)
+                Toggle("Tự căn khung theo khuôn mặt", isOn: $studio.settings.autoFraming).tint(mint)
+                Picker("Hậu cảnh", selection: $studio.settings.backgroundStyle) { Text("Làm mờ").tag("Blur"); Text("Midnight").tag("Midnight"); Text("Xanh studio").tag("Studio") }.disabled(!studio.settings.backgroundBlur)
                 HStack { Button("Lưu preset") { studio.savePreset() }; Spacer(); Button("Nạp preset") { studio.loadPreset() }.disabled(studio.live || studio.busy) }.foregroundStyle(mint)
             case .audio:
                 Toggle("Tắt microphone", isOn: $studio.settings.micMuted).tint(mint)

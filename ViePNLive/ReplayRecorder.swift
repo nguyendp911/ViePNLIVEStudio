@@ -8,6 +8,9 @@ final class ReplayRecorder {
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
+    private let outputDirectory: URL
+    private let filePrefix: String
+    init(directory: URL = ReplayRecorder.directory, prefix: String = "LIVE") { self.outputDirectory = directory; self.filePrefix = prefix }
     private var writer: AVAssetWriter?
     private var video: AVAssetWriterInput?
     private var audio: AVAssetWriterInput?
@@ -17,7 +20,7 @@ final class ReplayRecorder {
     func begin() {
         guard writer == nil else { return }
         failed = false; start = nil
-        let file = Self.directory.appendingPathComponent("LIVE-\(UUID().uuidString).partial")
+        let file = outputDirectory.appendingPathComponent("\(filePrefix)-\(UUID().uuidString).partial")
         do {
             let w = try AVAssetWriter(outputURL: file, fileType: .mp4)
             let v = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 720, AVVideoHeightKey: 1280, AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 3_000_000]])
@@ -39,13 +42,20 @@ final class ReplayRecorder {
         guard let start, CMTimeCompare(pts, start) >= 0, w.status == .writing else { return }
         if let input = isVideo ? video : audio, input.isReadyForMoreMediaData, !input.append(sample) { failed = true; notify("Bản ghi LIVE bị gián đoạn.") }
     }
-    func finish() {
-        guard let w = writer, let file = url else { return }
+    func finish(completion: ((URL?) -> Void)? = nil) {
+        guard let w = writer, let file = url else { completion?(nil); return }
         let valid = !failed && start != nil && w.status == .writing
         if valid {
             video?.markAsFinished(); audio?.markAsFinished()
-            w.finishWriting { if w.status == .completed { let final = file.deletingPathExtension().appendingPathExtension("mp4"); do { try FileManager.default.moveItem(at: file, to: final) } catch { try? FileManager.default.removeItem(at: file) } } else { try? FileManager.default.removeItem(at: file) }; Self.refresh() }
-        } else { if w.status == .writing { w.cancelWriting() }; try? FileManager.default.removeItem(at: file); Self.refresh() }
+            w.finishWriting {
+                var saved: URL?
+                if w.status == .completed {
+                    let final = file.deletingPathExtension().appendingPathExtension("mp4")
+                    do { try FileManager.default.moveItem(at: file, to: final); saved = final } catch { try? FileManager.default.removeItem(at: file) }
+                } else { try? FileManager.default.removeItem(at: file) }
+                completion?(saved); Self.refresh()
+            }
+        } else { if w.status == .writing { w.cancelWriting() }; try? FileManager.default.removeItem(at: file); completion?(nil); Self.refresh() }
         writer = nil; video = nil; audio = nil; start = nil; url = nil
     }
     private func notify(_ message: String) { DispatchQueue.main.async { NotificationCenter.default.post(name: .replayError, object: message) } }

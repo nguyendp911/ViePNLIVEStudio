@@ -53,6 +53,9 @@ struct StudioSettings: Equatable, Codable {
     var thermalGuard = true
     var logoText = ""
     var faceLight: Double = 0
+    var instantReplay = false
+    var autoFraming = false
+    var backgroundStyle = "Blur"
 }
 enum Quality: String, CaseIterable, Identifiable {
     case economy = "720p · 1.8 Mbps", standard = "720p · 3 Mbps", high = "720p · 4.5 Mbps"
