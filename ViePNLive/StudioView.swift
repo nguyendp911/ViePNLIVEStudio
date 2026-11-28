@@ -43,7 +43,7 @@ struct StudioView: View {
                 }
                 inspector
                 Button { destination = true } label: {
-                    HStack { Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(mint); VStack(alignment: .leading) { Text("TikTok / Custom RTMP").font(.subheadline.bold()); Text(studio.key.isEmpty ? "Chưa cấu hình" : "Đã nhập Stream Key").font(.caption).foregroundStyle(.secondary) }; Spacer(); Image(systemName: "chevron.right").foregroundStyle(.secondary) }.padding(14).background(panel, in: RoundedRectangle(cornerRadius: 16))
+                    HStack { Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(mint); VStack(alignment: .leading) { Text("TikTok Connect / RTMP").font(.subheadline.bold()); Text(studio.key.isEmpty ? "Chưa cấu hình" : studio.hasSavedConnection ? "Có cấu hình đã lưu" : "Đã nhập Stream Key").font(.caption).foregroundStyle(.secondary) }; Spacer(); Image(systemName: "chevron.right").foregroundStyle(.secondary) }.padding(14).background(panel, in: RoundedRectangle(cornerRadius: 16))
                 }.buttonStyle(.plain)
             }.padding(16)
         }.background(background.ignoresSafeArea())
@@ -186,7 +186,7 @@ struct StudioView: View {
     private var destinationSheet: some View {
         NavigationStack {
             Form {
-                Section("Đích phát") { TextField("rtmps://server/app", text: $studio.server).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled(); SecureField("Stream Key", text: $studio.key).textInputAutocapitalization(.never).autocorrectionDisabled() }.disabled(studio.live || studio.busy)
+                TikTokConnectPanel(studio: studio)
                 Section("Chất lượng") { Picker("H.264 / AAC", selection: $studio.quality) { ForEach(Quality.allCases) { Text($0.rawValue).tag($0) } } }.disabled(studio.live || studio.busy)
                 Section("Đường truyền") { Toggle("Giảm bitrate khi FPS thấp", isOn: $studio.settings.adaptiveBitrate); Toggle("Thử nối lại khi mất kết nối", isOn: $studio.settings.autoReconnect); Text("Tối đa 3 lần khi RTMP ngắt. TikTok có thể không giữ phiên LIVE cũ.").font(.caption) }
                 Section("Bảo vệ thiết bị") { Toggle("Thermal Guard", isOn: $studio.settings.thermalGuard); LabeledContent("Nhiệt độ", value: studio.thermal); LabeledContent("Bitrate mục tiêu", value: "\(studio.actualBitrate / 1000) kbps") }

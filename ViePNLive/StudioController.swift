@@ -12,6 +12,7 @@ import Network
     @Published var quality: Quality = .standard
     @Published var server = ""
     @Published var key = ""
+    @Published private(set) var hasSavedConnection = false
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var preview: UIImage?
     @Published private(set) var micLevel: Float = 0
@@ -46,6 +47,25 @@ import Network
             Task { @MainActor in self?.network = label }
         }
         monitor.start(queue: DispatchQueue(label: "vn.viepn.network"))
+        try? restoreConnection()
+    }
+    func saveConnection() throws {
+        guard !live, !busy, !reconnecting, let s = ConnectionImport.server(server), let k = ConnectionImport.key(key) else { throw StudioError.invalidTarget }
+        _ = try BroadcastTarget(server: s, key: k)
+        try ConnectionVault.save(ConnectionFields(server: s, key: k))
+        server = s; key = k; hasSavedConnection = true
+    }
+    func restoreConnection() throws {
+        guard !live, !busy, !reconnecting else { return }
+        guard let fields = try ConnectionVault.load() else { hasSavedConnection = false; return }
+        guard ConnectionImport.server(fields.server) != nil, ConnectionImport.key(fields.key) != nil else { throw StudioError.invalidTarget }
+        _ = try BroadcastTarget(server: fields.server, key: fields.key)
+        server = fields.server; key = fields.key; hasSavedConnection = true
+    }
+    func deleteConnection() throws {
+        guard !live, !busy, !reconnecting else { return }
+        try ConnectionVault.remove()
+        hasSavedConnection = false; server = ""; key = ""
     }
     func saveReplay(seconds: Int) { guard live else { return }; capture.saveReplay(seconds: seconds) }
     func savePreset() { var preset = settings; preset.scene = .camera; preset.mediaURL = nil; preset.captions = false; if let data = try? JSONEncoder().encode(preset) { UserDefaults.standard.set(data, forKey: "viepn.studio.preset.v2") } }
