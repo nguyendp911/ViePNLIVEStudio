@@ -1,0 +1,35 @@
+name: Build iOS IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare bundled resources
+        run: bash Scripts/prepare-assets.sh
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        run: xcodegen generate
+      - name: Validate curriculum and MIDI
+        run: bash Tests/check-core.sh
+      - name: Compile for iPhone and iPad
+        run: |
+          set -o pipefail
+          xcodebuild -project ViePNPiano.xcodeproj -scheme ViePNPiano -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/ViePNPiano.app Payload/
+          /usr/bin/zip -qry ViePNPiano-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ViePNPiano-unsigned
+          path: ViePNPiano-unsigned.ipa
+          if-no-files-found: error
