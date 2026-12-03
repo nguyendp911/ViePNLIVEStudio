@@ -35,18 +35,18 @@ struct StaffPanel: View {
     private func degree(_ n:Int)->Int { (n/12)*7 + [0,0,1,1,2,3,3,4,4,5,5,6][n%12] }
     var body:some View {
         Canvas { ctx,size in
-            let space:CGFloat=8; let top:CGFloat=18; let bass:CGFloat=88
+            let factor=max(0.25,min(1,size.height/140)); let space:CGFloat=8*factor; let top:CGFloat=18*factor; let bass:CGFloat=88*factor
             for y in [top,bass] { for i in 0..<5 { var line=Path(); line.move(to:.init(x:23,y:y+CGFloat(i)*space)); line.addLine(to:.init(x:size.width-8,y:y+CGFloat(i)*space)); ctx.stroke(line,with:.color(.white.opacity(0.37))) } }
-            ctx.draw(Text("𝄞").font(.system(size:29)).foregroundColor(gold),at:.init(x:13,y:top+16)); ctx.draw(Text("𝄢").font(.system(size:25)).foregroundColor(gold),at:.init(x:13,y:bass+12))
+            ctx.draw(Text("𝄞").font(.system(size:29*factor)).foregroundColor(gold),at:.init(x:13,y:top+16*factor)); ctx.draw(Text("𝄢").font(.system(size:25*factor)).foregroundColor(gold),at:.init(x:13,y:bass+12*factor))
             let end=min(lesson.steps.count,index+5); let dx=max(16,(size.width-55)/CGFloat(max(1,end-index)))
             for i in index..<end { let step=lesson.steps[i]; let x=38+CGFloat(i-index)*dx; let color=i==index ? gold:Color.white.opacity(0.72)
                 for (j,n) in step.notes.sorted().enumerated() {
                     let low=n<60; let base=low ? 43:64; let d=degree(n)-degree(base); let bottom=(low ? bass:top)+space*4; let y=bottom-CGFloat(d)*space/2
-                    let nx=x+CGFloat(j%2)*3; let r=CGRect(x:nx-5,y:y-3.5,width:10,height:7)
+                    let nx=x+CGFloat(j%2)*3; let r=CGRect(x:nx-5,y:y-3.5*factor,width:10,height:7*factor)
                     if d<0 { for k in stride(from:-2,through:d,by:-2) { var p=Path(); let ly=bottom-CGFloat(k)*space/2; p.move(to:.init(x:nx-8,y:ly)); p.addLine(to:.init(x:nx+8,y:ly)); ctx.stroke(p,with:.color(color)) } }
                     if d>8 { for k in stride(from:10,through:d,by:2) { var p=Path(); let ly=bottom-CGFloat(k)*space/2; p.move(to:.init(x:nx-8,y:ly)); p.addLine(to:.init(x:nx+8,y:ly)); ctx.stroke(p,with:.color(color)) } }
                     let head=Path(ellipseIn:r); if step.beats>=2 { ctx.stroke(head,with:.color(color),lineWidth:1.8) } else { ctx.fill(head,with:.color(color)) }
-                    if step.beats<4 { var stem=Path(); stem.move(to:.init(x:nx+5,y:y)); stem.addLine(to:.init(x:nx+5,y:y-20)); if step.beats<=0.5 { stem.addLine(to:.init(x:nx+11,y:y-13)) }; ctx.stroke(stem,with:.color(color),lineWidth:1.3) }
+                    if step.beats<4 { var stem=Path(); stem.move(to:.init(x:nx+5,y:y)); stem.addLine(to:.init(x:nx+5,y:y-20*factor)); if step.beats<=0.5 { stem.addLine(to:.init(x:nx+11,y:y-13*factor)) }; ctx.stroke(stem,with:.color(color),lineWidth:1.3) }
                     if [1,3,6,8,10].contains(n%12) { ctx.draw(Text("♯").font(.system(size:12)).foregroundColor(color),at:.init(x:nx-11,y:y)) }
                 }
                 ctx.draw(Text(String(format:"%.2g ♩",step.beats)).font(.system(size:9)).foregroundColor(color),at:.init(x:x,y:size.height-6))

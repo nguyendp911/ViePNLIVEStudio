@@ -35,7 +35,7 @@ struct HomeView: View {
 struct FreePlayView: View {
     @EnvironmentObject var audio: PianoAudio
     @State private var octave=4
-    @State private var twoOctaves=false
+    @State private var twoOctaves=true
     @State private var showNames=true
     @State private var bpm=80.0
     @State private var metro=false
@@ -69,20 +69,37 @@ struct FreePlayView: View {
     @Environment(\.scenePhase) private var phase
     var body: some View {
         GeometryReader { geo in
-            VStack(spacing:12) {
-                HStack { VStack(alignment:.leading) { Text(PianoVoice.library.first{$0.id==audio.voice}?.title ?? "Concert Grand").font(.title2.bold()); Text("\(noteName((octave+1)*12)) – \(noteName((octave+1)*12+(twoOctaves ? 24 : 12)))").font(.caption).foregroundStyle(.secondary) }; Spacer(); Button { settings=true } label:{ Image(systemName:"slider.horizontal.3") }; Button { showNames.toggle() } label:{ Image(systemName:showNames ? "textformat.abc" : "textformat") }; Button { audio.sustain.toggle() } label:{ Image(systemName:"waveform.path") }.tint(audio.sustain ? mint : gold).disabled(recording || playback) }
-                HStack { Button { if octave>1 { octave-=1 } } label:{ Image(systemName:"minus.circle") }; Text("Quãng \(octave)").font(.subheadline.monospacedDigit()); Button { if octave<(twoOctaves ? 5 : 6) { octave+=1 } } label:{ Image(systemName:"plus.circle") }; Spacer(); Toggle("2 quãng",isOn:$twoOctaves).toggleStyle(.switch).fixedSize().onChange(of:twoOctaves) { v in if v && octave>5 { octave=5 } } }
-                HStack { Button { metro.toggle(); beat=0 } label:{ Label("\(Int(bpm)) BPM",systemImage:metro ? "pause.circle.fill" : "metronome") }; Slider(value:$bpm,in:40...180,step:1); HStack(spacing:4) { ForEach(0..<meter) { i in Circle().fill(metro && i==beat ? gold : Color.gray.opacity(0.4)).frame(width:7,height:7) } } }
-                if geo.size.height>430 { Text(history.suffix(8).map(noteName).joined(separator:"  ·  ")).font(.caption.monospaced()).foregroundStyle(mint).lineLimit(1).frame(height:20) }
-                HStack(spacing:16) {
-                    Button { if recording { finishRecording() } else { audio.allOff(); audio.sustain=false; events=[]; exportURL=nil; recordedHeld.removeAll(); recordVoice=audio.voice; recordVelocity=UInt8(audio.velocity); startTime=ProcessInfo.processInfo.systemUptime; recording=true } } label:{ Label(recording ? "Dừng thu" : "Thu MIDI",systemImage:recording ? "stop.circle.fill" : "record.circle").foregroundStyle(.red) }.disabled(playback)
-                    Button { if playback { playback=false; audio.allOff() } else { audio.allOff(); audio.sustain=false; audio.voice=recordVoice; playback=true } } label:{ Label(playback ? "Dừng" : "Phát lại",systemImage:playback ? "stop.fill" : "play.fill") }.disabled(recording || events.isEmpty)
-                    Spacer(); if let url=exportURL { ShareLink(item:url) { Image(systemName:"square.and.arrow.up") } }
-                }.font(.caption.weight(.semibold)).padding(10).background(panel,in:RoundedRectangle(cornerRadius:12))
-                PianoKeyboard(range:((octave+1)*12)...((octave+1)*12+(twoOctaves ? 24 : 12)),showNames:showNames,onDown:{ n in capture(n,down:true); history.append(n); if history.count>30 { history.removeFirst() } },onUp:{ capture($0,down:false) }).allowsHitTesting(!playback).frame(maxHeight:.infinity).clipShape(RoundedRectangle(cornerRadius:8))
-                HStack { Image(systemName:"speaker.wave.2"); Slider(value:$audio.volume,in:0...1); Button("Ngắt tiếng") { finishRecording(); playback=false; audio.allOff() }.font(.caption) }
-            }.padding(12)
-        }.background(ink).navigationTitle("Chơi tự do").navigationBarTitleDisplayMode(.inline)
+            VStack(spacing:6) {
+                HStack(spacing:12) {
+                    VStack(alignment:.leading,spacing:2) {
+                        Text(PianoVoice.library.first{$0.id==audio.voice}?.title ?? "Concert Grand").font(.headline).foregroundStyle(gold)
+                        Text("\(noteName((octave+1)*12)) – \(noteName((octave+1)*12+(twoOctaves ? 24 : 12)))").font(.caption2).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength:4)
+                    Button { if octave>1 { octave-=1 } } label:{ Image(systemName:"minus.circle") }
+                    Text("C\(octave)").font(.caption.monospacedDigit())
+                    Button { if octave<(twoOctaves ? 5 : 6) { octave+=1 } } label:{ Image(systemName:"plus.circle") }
+                    Button { twoOctaves.toggle(); if twoOctaves && octave>5 { octave=5 } } label:{ Text(twoOctaves ? "2 OCT" : "1 OCT").font(.caption.bold()) }
+                    Button { showNames.toggle() } label:{ Image(systemName:"textformat.abc") }.tint(showNames ? gold : .secondary)
+                    Button { audio.sustain.toggle() } label:{ Image(systemName:"waveform.path") }.tint(audio.sustain ? mint : gold).disabled(recording || playback)
+                    Button { settings=true } label:{ Image(systemName:"slider.horizontal.3") }
+                }.font(.body).padding(.horizontal,12).padding(.vertical,6).background(panel,in:RoundedRectangle(cornerRadius:12))
+                HStack(spacing:12) {
+                    Button { metro.toggle(); beat=0 } label:{ Image(systemName:metro ? "pause.circle.fill" : "metronome") }
+                    Text("\(Int(bpm)) BPM").font(.caption.monospacedDigit())
+                    Slider(value:$bpm,in:40...180,step:1).frame(maxWidth:100)
+                    HStack(spacing:3) { ForEach(0..<meter) { i in Circle().fill(metro && i==beat ? gold : Color.gray.opacity(0.4)).frame(width:5,height:5) } }
+                    Spacer(minLength:4)
+                    Button { if recording { finishRecording() } else { audio.allOff(); audio.sustain=false; events=[]; exportURL=nil; recordedHeld.removeAll(); recordVoice=audio.voice; recordVelocity=UInt8(audio.velocity); startTime=ProcessInfo.processInfo.systemUptime; recording=true } } label:{ Label(recording ? "Dừng" : "Thu",systemImage:recording ? "stop.circle.fill" : "record.circle").foregroundStyle(.red) }.disabled(playback)
+                    Button { if playback { playback=false; audio.allOff() } else { audio.allOff(); audio.sustain=false; audio.voice=recordVoice; playback=true } } label:{ Image(systemName:playback ? "stop.fill" : "play.fill") }.disabled(recording || events.isEmpty)
+                    if let url=exportURL { ShareLink(item:url) { Image(systemName:"square.and.arrow.up") } }
+                    Image(systemName:"speaker.wave.2").foregroundStyle(.secondary)
+                    Slider(value:$audio.volume,in:0...1).frame(maxWidth:80)
+                    Button { finishRecording(); playback=false; audio.allOff() } label:{ Image(systemName:"speaker.slash") }.accessibilityLabel("Ngắt tiếng")
+                }.font(.caption.weight(.semibold)).padding(.horizontal,10).padding(.vertical,4)
+                PianoKeyboard(range:((octave+1)*12)...((octave+1)*12+(twoOctaves ? 24 : 12)),showNames:showNames,onDown:{ n in capture(n,down:true); history.append(n); if history.count>30 { history.removeFirst() } },onUp:{ capture($0,down:false) }).allowsHitTesting(!playback).frame(maxWidth:.infinity,maxHeight:.infinity).clipShape(RoundedRectangle(cornerRadius:8))
+            }.padding(.horizontal,8).padding(.vertical,4)
+        }.background(ink).toolbar(.hidden,for:.navigationBar)
         .task(id:metro) { while metro && !Task.isCancelled { audio.tick(accent:beat==0); try? await Task.sleep(nanoseconds:UInt64(60/bpm*1e9)); if Task.isCancelled { break }; beat=(beat+1)%meter } }
         .sheet(isPresented:$settings) { NavigationStack { Form { Section("Nhịp") { Picker("Số phách mỗi ô",selection:$meter) { ForEach([2,3,4,6],id:\.self) { Text("\($0)/4").tag($0) } }.onChange(of:meter) { _ in beat=0 } }; Section("Âm sắc") { Picker("Nhạc cụ",selection:$audio.voice) { ForEach(PianoVoice.library) { v in Text(v.title+" · "+v.detail).tag(v.id) } }.disabled(recording || playback) }; Section("Không gian & lực đánh") { Text("Độ vang \(Int(audio.ambience))%"); Slider(value:$audio.ambience,in:0...65); Text("Velocity \(Int(audio.velocity))/127"); Slider(value:$audio.velocity,in:20...127,step:1).disabled(recording || playback) } }.navigationTitle("Piano Studio").toolbar { ToolbarItem(placement:.confirmationAction) { Button("Xong") { settings=false } } } }.presentationDetents([.medium,.large]) }
         .task(id:playback) { guard playback else { return }; var previous=0.0; for event in events { try? await Task.sleep(nanoseconds:UInt64(max(0,event.time-previous)*1e9)); if Task.isCancelled || !playback { break }; if event.down { audio.down(event.note,velocity:recordVelocity) } else { audio.up(event.note) }; previous=event.time }; if !Task.isCancelled { audio.allOff(); playback=false } }
@@ -123,23 +140,33 @@ struct PracticeView: View {
     private var rhythm:Int { timingTotal==0 ? 100 : Int((100*Double(timingGood)/Double(timingTotal)).rounded()) }
     var body: some View {
         GeometryReader { geo in
-            VStack(spacing:10) {
-                HStack { Text(lesson.level.uppercased()).font(.caption.bold()).tracking(2).foregroundStyle(gold); Spacer(); Text("\(index)/\(lesson.steps.count)").font(.caption.monospacedDigit()) }
-                ProgressView(value:Double(index),total:Double(lesson.steps.count)).tint(gold)
-                if geo.size.height>480 { Text(lesson.instruction).font(.footnote).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true) }
-                Picker("Chế độ",selection:$mode) { Text("Từng nốt").tag("Từng nốt"); Text("Đúng nhịp").tag("Đúng nhịp") }.pickerStyle(.segmented).onChange(of:mode) { _ in reset() }
-                HStack { Button { if demo { demo=false; demoIndex=nil; audio.allOff() } else { reset(); metro=false; audio.sustain=false; demo=true } } label:{ Label(demo ? "Dừng mẫu" : "Nghe mẫu",systemImage:demo ? "stop.fill" : "play.fill") }; Spacer(); Button { metro.toggle(); beat=0 } label:{ Image(systemName:metro ? "pause.circle.fill" : "metronome") }; Text("\(Int(bpm)) BPM").font(.caption.monospacedDigit()); Slider(value:$bpm,in:40...160,step:1).frame(width:78).disabled(demo || index>0); Button { reset() } label:{ Image(systemName:"arrow.counterclockwise") } }.font(.subheadline)
-                VStack(spacing:5) { Text(demo ? "ĐANG NGHE MẪU" : complete ? "HOÀN THÀNH" : "NỐT TIẾP THEO").font(.caption.bold()).tracking(1.5).foregroundStyle(.secondary); Text(demo ? (demoIndex.map{lesson.steps[$0].label} ?? "♪") : step?.label ?? "Tuyệt vời!").font(.system(size:geo.size.width>500 ? 28:23,weight:.bold)).foregroundStyle(gold).lineLimit(1).minimumScaleFactor(0.55); if let step,!demo { Text("\(step.beats.formatted()) phách"+(step.fingers.isEmpty ? "" : "  •  Ngón \(step.fingers)")).font(.caption).foregroundStyle(.secondary) }; Text(feedback).font(.caption).foregroundStyle(mint).lineLimit(1) }.frame(maxWidth:.infinity).padding(10).background(panel,in:RoundedRectangle(cornerRadius:16))
-                if geo.size.height>440 {
-                    HStack { Picker("Hiển thị",selection:$notation) { Text("Nốt rơi").tag("Nốt rơi"); Text("Khuông nhạc").tag("Khuông nhạc"); Text("Thẻ nốt").tag("Thẻ nốt") }.pickerStyle(.segmented); Button { showKeyNames.toggle() } label:{ Image(systemName:showKeyNames ? "textformat.abc" : "eye.slash") }.accessibilityLabel("Tên phím") }
-                    if notation=="Nốt rơi" { FallingLane(lesson:lesson,index:demoIndex ?? index,demo:demo,start:demoStarted,bpm:bpm).frame(height:min(150,geo.size.height*0.22)) }
-                    else if notation=="Khuông nhạc" { StaffPanel(lesson:lesson,index:demoIndex ?? index).frame(height:140) }
-                    else { NoteStrip(lesson:lesson,index:demoIndex ?? index) }
-                }
-                PianoKeyboard(range:lesson.range,targets:targets,showNames:showKeyNames,onDown:noteDown,onUp:{ n in held.remove(n); fresh.remove(n); audio.up(n) }).allowsHitTesting(!demo).frame(maxHeight:.infinity).clipShape(RoundedRectangle(cornerRadius:8))
+            VStack(spacing:4) {
+                HStack(spacing:10) {
+                    Text("\(index)/\(lesson.steps.count)").font(.caption.monospacedDigit()).foregroundStyle(gold)
+                    ProgressView(value:Double(index),total:Double(lesson.steps.count)).tint(gold).frame(maxWidth:90)
+                    Picker("Chế độ",selection:$mode) { Text("Từng nốt").tag("Từng nốt"); Text("Đúng nhịp").tag("Đúng nhịp") }.pickerStyle(.segmented).frame(maxWidth:170).onChange(of:mode) { _ in reset() }
+                    Spacer(minLength:2)
+                    Button { if demo { demo=false; demoIndex=nil; audio.allOff() } else { reset(); metro=false; audio.sustain=false; demo=true } } label:{ Label(demo ? "Dừng" : "Mẫu",systemImage:demo ? "stop.fill" : "play.fill") }
+                    Button { metro.toggle(); beat=0 } label:{ Image(systemName:metro ? "pause.circle.fill" : "metronome") }
+                    Text("\(Int(bpm)) BPM").font(.caption2.monospacedDigit())
+                    Slider(value:$bpm,in:40...160,step:1).frame(width:64).disabled(demo || index>0)
+                    Button { reset() } label:{ Image(systemName:"arrow.counterclockwise") }
+                }.font(.caption.weight(.semibold)).padding(.horizontal,8)
+                HStack(spacing:8) {
+                    Text(demo ? (demoIndex.map{lesson.steps[$0].label} ?? "♪") : step?.label ?? "Hoàn thành").font(.headline).foregroundStyle(gold).lineLimit(1).minimumScaleFactor(0.5)
+                    if let step,!demo { Text("\(step.beats.formatted()) ♩"+(step.fingers.isEmpty ? "" : " · Ngón \(step.fingers)")).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                    Text(feedback).font(.caption2).foregroundStyle(mint).lineLimit(1)
+                    Spacer(minLength:0)
+                    Picker("Hiển thị",selection:$notation) { Text("Nốt rơi").tag("Nốt rơi"); Text("Khuông").tag("Khuông nhạc"); Text("Thẻ").tag("Thẻ nốt") }.pickerStyle(.segmented).frame(maxWidth:190)
+                    Button { showKeyNames.toggle() } label:{ Image(systemName:showKeyNames ? "textformat.abc" : "eye.slash") }.accessibilityLabel("Tên phím")
+                }.padding(.horizontal,8)
+                if notation=="Nốt rơi" { FallingLane(lesson:lesson,index:demoIndex ?? index,demo:demo,start:demoStarted,bpm:bpm).frame(height:max(48,geo.size.height*0.31)) }
+                else if notation=="Khuông nhạc" { StaffPanel(lesson:lesson,index:demoIndex ?? index).frame(height:max(48,geo.size.height*0.31)) }
+                else { NoteStrip(lesson:lesson,index:demoIndex ?? index).frame(height:max(48,geo.size.height*0.31)) }
+                PianoKeyboard(range:lesson.range,targets:targets,showNames:showKeyNames,onDown:noteDown,onUp:{ n in held.remove(n); fresh.remove(n); audio.up(n) }).allowsHitTesting(!demo).frame(maxWidth:.infinity,maxHeight:.infinity).clipShape(RoundedRectangle(cornerRadius:8))
                 HStack { Text("Lỗi nốt: \(mistakes)"); Spacer(); if mode=="Đúng nhịp" { Text("Đúng nhịp: \(timingGood)/\(timingTotal)") }; Spacer(); Text("Vàng: nốt cần chơi") }.font(.caption2).foregroundStyle(.secondary)
-            }.padding(12)
-        }.background(ink).navigationTitle(lesson.title).navigationBarTitleDisplayMode(.inline)
+            }.padding(.horizontal,8).padding(.vertical,4)
+        }.background(ink).navigationTitle(lesson.title).navigationBarTitleDisplayMode(.inline).toolbar(.hidden,for:.tabBar)
         .onAppear { bpm=Double(lesson.bpm); audio.sustain=false }
         .onDisappear { demo=false; metro=false; audio.allOff() }
         .onChange(of:phase) { p in if p != .active { demo=false; metro=false; demoIndex=nil; audio.allOff(); held.removeAll(); fresh.removeAll(); lastTime=nil } }
