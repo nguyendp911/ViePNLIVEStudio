@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
     @Environment(\.scenePhase) private var phase
     @State private var files:[URL]=[]
     @State private var selected:URL?
+    @State private var bundled:BundledVocal?
     @State private var importing=false
     @State private var library=false
     @State private var busy=false
@@ -38,14 +39,14 @@ import UniformTypeIdentifiers
             HStack(spacing:12) {
                 VStack(alignment:.leading,spacing:2) {
                     Text("VOCAL STUDIO").font(.caption2.bold()).tracking(2).foregroundStyle(gold)
-                    Text(selected?.deletingPathExtension().lastPathComponent ?? "Nhập vocal hoặc bài hát").font(.headline).lineLimit(1)
+                    Text(bundled?.title ?? selected?.deletingPathExtension().lastPathComponent ?? "Chọn vocal có sẵn").font(.headline).lineLimit(1)
                 }
                 Spacer(minLength:2)
                 Button { importing=true } label:{ Label("Nhập",systemImage:"plus.circle") }.disabled(busy || recording)
-                Button { library=true } label:{ Image(systemName:"folder") }.disabled(busy || recording)
+                Button { library=true } label:{ Label("Kho vocal",systemImage:"music.note.list") }.disabled(busy || recording)
                 Button { settings=true } label:{ Image(systemName:"slider.horizontal.3") }
                 Button { if recording { finishCapture() } else { startCapture() } } label:{ Image(systemName:recording ? "stop.circle.fill" : "record.circle").foregroundStyle(.red) }.disabled(selected==nil || busy)
-                if let shareURL { ShareLink(item:shareURL) { Image(systemName:"square.and.arrow.up") } }
+                if let shareURL { ShareLink(item:shareURL,subject:Text("ViePN Piano Cover"),message:Text(bundled.map { "\($0.title) — \($0.artist) · \($0.license) · \($0.source) \($0.licenseURL). Thay đổi: phối piano, có thể đổi tốc độ/tông." } ?? "Piano cover")) { Image(systemName:"square.and.arrow.up") } }
             }.font(.subheadline).padding(.horizontal,8)
             HStack(spacing:10) {
                 Button { togglePlay() } label:{ Image(systemName:playing ? "pause.circle.fill" : "play.circle.fill").font(.title2) }.disabled(selected==nil || busy)
@@ -55,7 +56,7 @@ import UniformTypeIdentifiers
                 Button("A") { markA=min(position,max(0,duration-0.5)); if markB<markA+0.5 { markB=duration } }.disabled(duration<0.5 || recording)
                 Button("B") { markB=min(duration,max(position,markA+0.5)) }.disabled(duration<0.5 || recording)
                 Button { loop.toggle() } label:{ Image(systemName:"repeat").foregroundStyle(loop ? mint:gold) }.disabled(duration<0.5 || recording)
-                Button { requestAnalysis() } label:{ Image(systemName:"waveform.path.ecg") }.disabled(selected==nil || analyzing || busy)
+                Button { requestAnalysis() } label:{ Image(systemName:"waveform.path.ecg") }.disabled(selected==nil || analyzing || busy || bundled?.solo == false)
             }.padding(.horizontal,8).font(.caption.bold())
             GeometryReader { geo in
                 Canvas { ctx,size in
@@ -75,7 +76,7 @@ import UniformTypeIdentifiers
                     var path=Path(); path.move(to:.init(x:x,y:0)); path.addLine(to:.init(x:x,y:size.height)); ctx.stroke(path,with:.color(gold),lineWidth:2)
                 }.overlay(alignment:.center) {
                     if busy || analyzing { ProgressView(busy ? "Đang nhập..." : "Đang phân tích cao độ...").font(.caption2) }
-                    else if analysis==nil { Text(selected==nil ? "Nhập tệp MP3, WAV, M4A hoặc video" : "Chạm biểu tượng sóng để phân tích giọng hát").font(.caption2).foregroundStyle(.secondary) }
+                    else if analysis==nil { Text(selected==nil ? "Mở Kho vocal để chơi ngay" : bundled?.solo == false ? "Hợp xướng: chơi đệm tự do" : "Chạm biểu tượng sóng để phân tích giọng hát").font(.caption2).foregroundStyle(.secondary) }
                 }
             }.frame(height:44).background(panel,in:RoundedRectangle(cornerRadius:8))
             HStack(spacing:12) {
@@ -95,9 +96,37 @@ import UniformTypeIdentifiers
             switch result { case .success(let urls): if let url=urls.first { Task { await importTrack(url) } }; case .failure(let error):issue=error.localizedDescription }
         }
         .sheet(isPresented:$library) {
-            NavigationStack { List(files,id:\.self) { url in
-                Button { library=false; load(url) } label:{ Text(url.lastPathComponent).lineLimit(1) }
-            }.navigationTitle("Vocal Library").toolbar { ToolbarItem(placement:.confirmationAction) { Button("Xong") { library=false } } } }
+            NavigationStack {
+                List {
+                    Section("Vocal có sẵn · Offline") {
+                        ForEach(BundledVocal.all) { track in
+                            HStack(spacing:12) {
+                                Button {
+                                    if let url=track.file { library=false; load(url,track:track) }
+                                    else { issue="Thiếu tài nguyên vocal trong bản build." }
+                                } label: {
+                                    HStack {
+                                        Image(systemName:track.solo ? "mic.fill":"person.3.fill").foregroundStyle(gold)
+                                        VStack(alignment:.leading,spacing:4) {
+                                            Text(track.title).font(.headline)
+                                            Text(track.artist+" · "+track.license).font(.caption2).foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        Image(systemName:"play.circle.fill").foregroundStyle(gold)
+                                    }
+                                }.buttonStyle(.plain).disabled(track.file==nil)
+                                if let url=URL(string:track.source) { Link(destination:url) { Image(systemName:"info.circle") } }
+                            }
+                        }
+                    }
+                    Section("Vocal đã nhập") {
+                        if files.isEmpty { Text("Chưa có tệp riêng.").foregroundStyle(.secondary) }
+                        ForEach(files,id:\.self) { url in
+                            Button { library=false; load(url) } label:{ Text(url.lastPathComponent).lineLimit(1) }
+                        }
+                    }
+                }.navigationTitle("Kho Vocal Premium").toolbar { ToolbarItem(placement:.confirmationAction) { Button("Xong") { library=false } } }
+            }
         }
         .sheet(isPresented:$settings) {
             NavigationStack { Form {
@@ -111,11 +140,12 @@ import UniformTypeIdentifiers
                     Text("Phân tích cao độ phù hợp với vocal đơn âm đã tách; bài hát có nhạc nền hoặc nhiều giọng có thể cho kết quả sai. Phiên bản này chưa tự tách vocal.")
                     Text("Thu cover xuất WAV gồm cả tệp đang phát và piano bạn chơi. Chỉ nhập nhạc bạn có quyền sử dụng.")
                     Text("A–B: đặt hai mốc rồi bật lặp để luyện đoạn khó.")
+                    if let track=bundled { Text(track.artist+" · "+track.license); if let url=URL(string:track.source) { Link("Nguồn bản thu",destination:url) }; if let url=URL(string:track.licenseURL), !track.licenseURL.isEmpty { Link("Giấy phép",destination:url) }; if track.license.hasPrefix("CC BY-SA") { Text("Nếu chia sẻ cover, ghi công, dẫn nguồn, nêu thay đổi và áp dụng giấy phép tương thích CC BY-SA.") } }
                 }
             }.navigationTitle("Vocal Settings").toolbar { ToolbarItem(placement:.confirmationAction) { Button("Xong") { settings=false } } } }
         }
         .alert("Vocal Studio",isPresented:Binding(get:{issue != nil},set:{if !$0 {issue=nil}})) { Button("Đóng") {issue=nil} } message:{Text(issue ?? "")}
-        .onAppear { refresh() }
+        .onAppear { refresh(); if selected==nil, let first=BundledVocal.all.first, let url=first.file { load(url,track:first) } }
         .onDisappear { cleanup() }
         .onChange(of:phase) { if $0 != .active { cleanup() } }
         .task(id:playing) {
@@ -156,13 +186,13 @@ import UniformTypeIdentifiers
             refresh(); load(dest)
         } catch { try? FileManager.default.removeItem(at:dest); issue=error.localizedDescription }
     }
-    private func load(_ url:URL) {
-        cleanup(); analysis=nil; selected=nil; position=0; duration=0
-        do { duration=try audio.loadVocal(url); selected=url; markA=0; markB=duration; loop=false; requestAnalysis() }
+    private func load(_ url:URL,track:BundledVocal?=nil) {
+        cleanup(); analysis=nil; selected=nil; bundled=track; shareURL=nil; position=0; duration=0
+        do { duration=try audio.loadVocal(url); selected=url; markA=0; markB=duration; loop=false; if track?.solo != false { requestAnalysis() } }
         catch {issue=error.localizedDescription}
     }
     private func requestAnalysis() {
-        guard let url=selected,!analyzing else {return}
+        guard let url=selected,!analyzing,bundled?.solo != false else {return}
         analyzing=true
         let task=Task.detached(priority:.utility) {try VocalAnalyzer.analyze(url)}
         analysisTask=task
