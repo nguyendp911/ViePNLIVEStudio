@@ -4,7 +4,7 @@ import UIKit
 @main struct ViePNPianoApp: App {
     @StateObject private var audio = PianoAudio()
     @Environment(\.scenePhase) private var phase
-    var body: some Scene { WindowGroup { HomeView().environmentObject(audio).preferredColorScheme(.dark).onAppear { audio.prepare() }.onChange(of: phase) { p in if p != .active { audio.allOff() } else { audio.prepare() } } } }
+    var body: some Scene { WindowGroup { HomeView().environmentObject(audio).preferredColorScheme(.dark).onAppear { audio.prepare() }.onChange(of: phase) { p in if p != .active { audio.stopVocal(); audio.allOff() } else { audio.prepare() } } } }
 }
 let ink = Color(red:0.045,green:0.052,blue:0.063)
 let panel = Color(red:0.105,green:0.118,blue:0.135)
@@ -69,6 +69,7 @@ struct HomeView: View {
                 }.padding(12).background(ink).toolbar(.hidden,for:.navigationBar)
             }.tabItem { Label("Bài nhạc",systemImage:"music.note.list") }
             NavigationStack { FreePlayView() }.tabItem { Label("Piano",systemImage:"pianokeys") }
+            NavigationStack { VocalStudioView() }.tabItem { Label("Vocal",systemImage:"waveform") }
             NavigationStack { ScrollView { VStack(alignment:.leading,spacing:16) { Text("Hành trình của bạn").font(.largeTitle.bold()); Text("\(scores.count) / \(lessons.count) bài đã hoàn thành").foregroundStyle(.secondary); ForEach(lessons) { l in HStack { VStack(alignment:.leading) { Text(l.title); Text(l.level).font(.caption).foregroundStyle(.secondary) }; Spacer(); Text(scores[l.id].map{"\($0)%"} ?? "Chưa tập").foregroundStyle(scores[l.id] == nil ? Color.secondary : mint) }.padding(12).background(panel,in:RoundedRectangle(cornerRadius:12)) }; Button("Xóa tiến độ",role:.destructive) { saved=Data() } }.padding(20) }.background(ink).navigationTitle("Tiến độ") }.tabItem { Label("Tiến độ",systemImage:"chart.bar.xaxis") }
         }.tint(gold)
     }
