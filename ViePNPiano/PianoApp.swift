@@ -16,6 +16,9 @@ struct HomeView: View {
     @AppStorage("piano.scores") private var saved = Data()
     @State private var filter = "Tất cả"
     @State private var query = ""
+    @State private var songQuery = ""
+    @State private var songLevel = "Tất cả"
+    private var visibleSongs: [Lesson] { songLessons.filter { (songLevel == "Tất cả" || $0.level == songLevel) && (songQuery.isEmpty || "\($0.title) \($0.detail)".localizedStandardContains(songQuery)) } }
     private var scores: [String:Int] { (try? JSONDecoder().decode([String:Int].self,from:saved)) ?? [:] }
     var body: some View {
         TabView {
@@ -24,8 +27,47 @@ struct HomeView: View {
                 if let error=audio.error { Text("Âm thanh: \(error)").font(.caption).foregroundStyle(.orange) }
                 HStack { Image(systemName:"magnifyingglass").foregroundStyle(gold); TextField("Tìm bài học, gam, hợp âm",text:$query).autocorrectionDisabled() }.padding(13).background(panel,in:RoundedRectangle(cornerRadius:14))
                 ScrollView(.horizontal,showsIndicators:false) { HStack { ForEach(["Tất cả"]+levels,id:\.self) { item in Button { filter=item } label:{ Text(item).font(.subheadline.weight(.semibold)).padding(.horizontal,15).padding(.vertical,10).foregroundStyle(filter==item ? Color.black : gold).background(filter==item ? gold : panel,in:Capsule()) }.buttonStyle(.plain) } } }
-                ForEach(levels.filter{filter=="Tất cả" || $0==filter},id:\.self) { level in VStack(alignment:.leading,spacing:10) { Text(level).font(.title2.bold()); ForEach(lessons.filter{$0.level==level && (query.isEmpty || "\($0.title) \($0.detail)".localizedCaseInsensitiveContains(query))}) { lesson in NavigationLink { PracticeView(lesson:lesson) { value in var new=scores; new[lesson.id]=max(value,new[lesson.id] ?? 0); if let data=try? JSONEncoder().encode(new) { saved=data } } } label: { HStack(spacing:14) { ZStack { RoundedRectangle(cornerRadius:13).fill(gold.opacity(0.12)).frame(width:46,height:46); Image(systemName:"music.note").foregroundStyle(gold) }; VStack(alignment:.leading,spacing:5) { Text(lesson.title).font(.headline); Text(lesson.detail).font(.caption).foregroundStyle(.secondary) }; Spacer(); if let score=scores[lesson.id] { Text("\(score)%").font(.caption.bold()).foregroundStyle(mint) }; Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary) }.padding(13).background(panel,in:RoundedRectangle(cornerRadius:16)) }.buttonStyle(.plain) } } }
+                ForEach(levels.filter{filter=="Tất cả" || $0==filter},id:\.self) { level in VStack(alignment:.leading,spacing:10) { Text(level).font(.title2.bold()); ForEach(lessons.filter{!$0.id.hasPrefix("song-") && $0.level==level && (query.isEmpty || "\($0.title) \($0.detail)".localizedCaseInsensitiveContains(query))}) { lesson in NavigationLink { PracticeView(lesson:lesson) { value in var new=scores; new[lesson.id]=max(value,new[lesson.id] ?? 0); if let data=try? JSONEncoder().encode(new) { saved=data } } } label: { HStack(spacing:14) { ZStack { RoundedRectangle(cornerRadius:13).fill(gold.opacity(0.12)).frame(width:46,height:46); Image(systemName:"music.note").foregroundStyle(gold) }; VStack(alignment:.leading,spacing:5) { Text(lesson.title).font(.headline); Text(lesson.detail).font(.caption).foregroundStyle(.secondary) }; Spacer(); if let score=scores[lesson.id] { Text("\(score)%").font(.caption.bold()).foregroundStyle(mint) }; Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary) }.padding(13).background(panel,in:RoundedRectangle(cornerRadius:16)) }.buttonStyle(.plain) } } }
             }.padding(18) }.background(ink).navigationTitle("Học piano").navigationBarTitleDisplayMode(.inline) }.tabItem { Label("Học",systemImage:"book.closed") }
+            NavigationStack {
+                VStack(alignment:.leading,spacing:8) {
+                    HStack {
+                        VStack(alignment:.leading,spacing:2) {
+                            Text("REPERTOIRE  /  PREMIUM").font(.caption2.bold()).tracking(2).foregroundStyle(gold)
+                            Text("Thư viện bài nhạc").font(.title2.bold())
+                        }
+                        Spacer()
+                        Text("\(songLessons.count) bản luyện").font(.caption.bold()).foregroundStyle(gold)
+                        TextField("Tìm bài nhạc",text:$songQuery).textFieldStyle(.roundedBorder).frame(maxWidth:230)
+                    }
+                    Picker("Cấp độ",selection:$songLevel) { ForEach(["Tất cả"]+levels,id:\.self) { Text($0).tag($0) } }.pickerStyle(.segmented)
+                    ScrollView {
+                        LazyVGrid(columns:[GridItem(.adaptive(minimum:240),spacing:10)],spacing:10) {
+                            ForEach(visibleSongs) { song in
+                                NavigationLink {
+                                    PracticeView(lesson:song) { value in
+                                        var new=scores; new[song.id]=max(value,new[song.id] ?? 0)
+                                        if let data=try? JSONEncoder().encode(new) { saved=data }
+                                    }
+                                } label: {
+                                    HStack(spacing:12) {
+                                        Image(systemName:"music.quarternote.3").font(.title2).foregroundStyle(gold).frame(width:36,height:44)
+                                        VStack(alignment:.leading,spacing:4) {
+                                            Text(song.title).font(.headline).lineLimit(2)
+                                            Text(song.detail).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                                            Text("\(song.level)  ·  \(song.bpm) BPM").font(.caption2).foregroundStyle(gold)
+                                        }
+                                        Spacer(minLength:2)
+                                        if let score=scores[song.id] { Text("\(score)%").font(.caption2.bold()).foregroundStyle(mint) }
+                                        Image(systemName:"play.circle").foregroundStyle(gold)
+                                    }.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(panel,in:RoundedRectangle(cornerRadius:14))
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                        if visibleSongs.isEmpty { Text("Không tìm thấy bài nhạc phù hợp.").foregroundStyle(.secondary).padding() }
+                    }
+                }.padding(12).background(ink).toolbar(.hidden,for:.navigationBar)
+            }.tabItem { Label("Bài nhạc",systemImage:"music.note.list") }
             NavigationStack { FreePlayView() }.tabItem { Label("Piano",systemImage:"pianokeys") }
             NavigationStack { ScrollView { VStack(alignment:.leading,spacing:16) { Text("Hành trình của bạn").font(.largeTitle.bold()); Text("\(scores.count) / \(lessons.count) bài đã hoàn thành").foregroundStyle(.secondary); ForEach(lessons) { l in HStack { VStack(alignment:.leading) { Text(l.title); Text(l.level).font(.caption).foregroundStyle(.secondary) }; Spacer(); Text(scores[l.id].map{"\($0)%"} ?? "Chưa tập").foregroundStyle(scores[l.id] == nil ? Color.secondary : mint) }.padding(12).background(panel,in:RoundedRectangle(cornerRadius:12)) }; Button("Xóa tiến độ",role:.destructive) { saved=Data() } }.padding(20) }.background(ink).navigationTitle("Tiến độ") }.tabItem { Label("Tiến độ",systemImage:"chart.bar.xaxis") }
         }.tint(gold)
@@ -133,7 +175,7 @@ struct PracticeView: View {
     @State private var finalScore=0
     @State private var metro=false
     @State private var beat=0
-    private var meter:Int { lesson.id=="p6" ? 3:4 }
+    private var meter:Int { lessonMeter(lesson) }
     private var step:PianoStep? { index<lesson.steps.count ? lesson.steps[index] : nil }
     private var targets:Set<Int> { if demo,let i=demoIndex { return Set(lesson.steps[i].notes) }; return Set(step?.notes ?? []) }
     private var accuracy:Int { let total=lesson.steps.reduce(0){$0+$1.notes.count}; return Int((100*Double(total)/Double(max(1,total+mistakes))).rounded()) }
@@ -166,7 +208,7 @@ struct PracticeView: View {
                 PianoKeyboard(range:lesson.range,targets:targets,showNames:showKeyNames,onDown:noteDown,onUp:{ n in held.remove(n); fresh.remove(n); audio.up(n) }).allowsHitTesting(!demo).frame(maxWidth:.infinity,maxHeight:.infinity).clipShape(RoundedRectangle(cornerRadius:8))
                 HStack { Text("Lỗi nốt: \(mistakes)"); Spacer(); if mode=="Đúng nhịp" { Text("Đúng nhịp: \(timingGood)/\(timingTotal)") }; Spacer(); Text("Vàng: nốt cần chơi") }.font(.caption2).foregroundStyle(.secondary)
             }.padding(.horizontal,8).padding(.vertical,4)
-        }.background(ink).navigationTitle(lesson.title).navigationBarTitleDisplayMode(.inline).toolbar(.hidden,for:.tabBar)
+        }.background(ink).navigationTitle(lesson.title).navigationBarTitleDisplayMode(.inline).toolbar(.visible,for:.navigationBar).toolbar(.hidden,for:.tabBar)
         .onAppear { bpm=Double(lesson.bpm); audio.sustain=false }
         .onDisappear { demo=false; metro=false; audio.allOff() }
         .onChange(of:phase) { p in if p != .active { demo=false; metro=false; demoIndex=nil; audio.allOff(); held.removeAll(); fresh.removeAll(); lastTime=nil } }
